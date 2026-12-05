@@ -2102,4 +2102,2886 @@ jobs:
           import android.graphics.Matrix
           import android.graphics.Paint
           import android.view.KeyEvent
-          import andr
+                    import android.view.MotionEvent
+          import android.view.View
+          import com.carlink.studio.core.input.CanvasInput
+          import com.carlink.studio.core.input.CanvasInputListener
+          import com.carlink.studio.core.model.CanvasOptions
+          import com.carlink.studio.core.model.Viewport
+          import com.carlink.studio.engine.brush.Brush
+          import com.carlink.studio.engine.brush.StrokeSample
+          import com.carlink.studio.engine.raster.TILE_SIZE
+
+          enum class CanvasKey { UNDO, REDO, BRUSH, ERASER, SMALLER, LARGER }
+
+          /** Superficie de dibujo: pinta los mosaicos transformados y recoge la entrada. */
+          @SuppressLint("ViewConstructor")
+          class DrawingView(
+              context: Context,
+              private val session: DrawingSession,
+              private val viewport: Viewport,
+          ) : View(context), CanvasInputListener {
+              lateinit var brush: Brush
+              lateinit var eraser: Brush
+              var color: Int = Color.BLACK
+              var erasing = false
+              var onKey: (CanvasKey) -> Unit = {}
+
+              var options: CanvasOptions
+                  get() = input.options
+                  set(value) { input.options = value }
+
+              private val input = CanvasInput(viewport, this)
+              private val canvasMatrix = Matrix()
+              private val paper = Paint().apply { color = Color.WHITE }
+              private val shadow = Paint().apply { color = 0x66000000 }
+              private val tilePaint = Paint()
+              private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                  style = Paint.Style.STROKE
+                  strokeWidth = resources.displayMetrics.density
+                  color = 0xFF808080.toInt()
+              }
+              private var hoverX = Float.NaN
+              private var hoverY = Float.NaN
+
+              init {
+                  isFocusable = true
+                  isFocusableInTouchMode = true
+              }
+
+              private fun activeBrush(stylusEraser: Boolean = false) = if (erasing || stylusEraser) eraser else brush
+
+              fun fitToScreen() {
+                  viewport.fit(session.width, session.height, width, height)
+                  invalidate()
+              }
+
+              override fun onAttachedToWindow() {
+                  super.onAttachedToWindow()
+                  session.onInvalidate = { invalidate() }
+                  requestFocus()
+              }
+
+              override fun onDetachedFromWindow() {
+                  session.onInvalidate = null
+                  super.onDetachedFromWindow()
+              }
+
+              override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                  if (!viewport.initialized) fitToScreen()
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  canvas.drawColor(WORKSPACE)
+                  canvasMatrix.reset()
+                  canvasMatrix.postScale(viewport.scale, viewport.scale)
+                  canvasMatrix.postRotate(Math.toDegrees(viewport.rotation.toDouble()).toFloat())
+                  canvasMatrix.postTranslate(viewport.offsetX, viewport.offsetY)
+                  val w = session.width.toFloat()
+                  val h = session.height.toFloat()
+                  canvas.save()
+                  canvas.concat(canvasMatrix)
+                  val depth = 6f * resources.displayMetrics.density / viewport.scale
+                  canvas.drawRect(depth, depth, w + depth, h + depth, shadow)
+                  canvas.drawRect(0f, 0f, w, h, paper)
+                  canvas.clipRect(0f, 0f, w, h)
+                  tilePaint.isFilterBitmap = viewport.scale < 3f
+                  for ((key, bitmap) in session.bitmaps) {
+                      val left = (key % session.columns) * TILE_SIZE
+                      val top = (key / session.columns) * TILE_SIZE
+                      canvas.drawBitmap(bitmap, left.toFloat(), top.toFloat(), tilePaint)
+                  }
+                  canvas.restore()
+                  if (!hoverX.isNaN()) {
+                      canvas.drawCircle(hoverX, hoverY, activeBrush().size / 2f * viewport.scale, outline)
+                  }
+              }
+
+              @SuppressLint("ClickableViewAccessibility")
+              override fun onTouchEvent(event: MotionEvent): Boolean {
+                  if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                      hoverX = Float.NaN
+                      requestFocus()
+                      requestUnbufferedDispatch(event)
+                      parent?.requestDisallowInterceptTouchEvent(true)
+                  }
+                  return input.onTouch(event)
+              }
+
+              override fun onHoverEvent(event: MotionEvent): Boolean {
+                  val leaving = event.actionMasked == MotionEvent.ACTION_HOVER_EXIT
+                  hoverX = if (leaving) Float.NaN else event.x
+                  hoverY = event.y
+                  invalidate()
+                  return true
+              }
+
+              override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+                  val key = when {
+                      event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_Z && event.isShiftPressed -> CanvasKey.REDO
+                      event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_Z -> CanvasKey.UNDO
+                      event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_Y -> CanvasKey.REDO
+                      keyCode == KeyEvent.KEYCODE_B -> CanvasKey.BRUSH
+                      keyCode == KeyEvent.KEYCODE_E -> CanvasKey.ERASER
+                      keyCode == KeyEvent.KEYCODE_LEFT_BRACKET -> CanvasKey.SMALLER
+                      keyCode == KeyEvent.KEYCODE_RIGHT_BRACKET -> CanvasKey.LARGER
+                      else -> return super.onKeyDown(keyCode, event)
+                  }
+                  onKey(key)
+                  return true
+              }
+
+              override fun onStrokeStart(sample: StrokeSample, stylusEraser: Boolean) =
+                  session.beginStroke(activeBrush(stylusEraser), color, sample)
+
+              override fun onStrokeMove(samples: List<StrokeSample>) = session.addSamples(samples)
+
+              override fun onStrokeEnd() = session.endStroke()
+
+              override fun onStrokeCancel() = session.cancelStroke()
+
+              override fun onViewportChanged() = invalidate()
+
+              override fun onUndoGesture() = session.undo()
+
+              override fun onRedoGesture() = session.redo()
+
+              private companion object {
+                  const val WORKSPACE = 0xFF2A2B2F.toInt()
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear feature-brushes
+        run: |
+          mkdir -p 'project/feature-brushes'
+          cat > 'project/feature-brushes/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio.feature.brushes"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              buildFeatures { compose = true }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              api(project(":brush-engine"))
+              implementation(project(":raster-engine"))
+              implementation(project(":core-ui"))
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-brushes/src/main/kotlin/com/carlink/studio/feature/brushes'
+          cat > 'project/feature-brushes/src/main/kotlin/com/carlink/studio/feature/brushes/BrushPanel.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.brushes
+
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.height
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.material3.AlertDialog
+          import androidx.compose.material3.Button
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.OutlinedTextField
+          import androidx.compose.material3.Slider
+          import androidx.compose.material3.Surface
+          import androidx.compose.material3.Switch
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.TextButton
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.toArgb
+          import androidx.compose.ui.unit.dp
+          import com.carlink.studio.engine.brush.Brush
+          import kotlin.math.roundToInt
+
+          /** Lista de pinceles y ajustes del seleccionado. Debe colocarse en un contenedor desplazable. */
+          @Composable
+          fun BrushPanel(
+              brushes: List<Brush>,
+              selected: Brush,
+              onSelect: (Brush) -> Unit,
+              onChange: (Brush) -> Unit,
+              onSaveAsNew: (String) -> Unit,
+              onDelete: (Brush) -> Unit,
+              isCustom: (Brush) -> Boolean,
+              modifier: Modifier = Modifier,
+          ) {
+              var naming by rememberSaveable { mutableStateOf(false) }
+              val ink = MaterialTheme.colorScheme.onSurface.toArgb()
+              Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Text(if (selected.eraser) "Borradores" else "Pinceles", style = MaterialTheme.typography.titleLarge)
+                  brushes.filter { it.eraser == selected.eraser }.forEach { brush ->
+                      val active = brush.id == selected.id
+                      Surface(
+                          color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                          shape = MaterialTheme.shapes.medium,
+                          modifier = Modifier.fillMaxWidth().clickable { onSelect(brush) },
+                      ) {
+                          Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                              Text(brush.name, style = MaterialTheme.typography.labelLarge)
+                              BrushPreview(if (active) selected else brush, ink, Modifier.fillMaxWidth().height(44.dp))
+                          }
+                      }
+                  }
+                  Text("Ajustes: ${selected.name}", style = MaterialTheme.typography.titleMedium)
+                  Setting("Dureza", selected.hardness, 0f..1f) { onChange(selected.copy(hardness = it)) }
+                  Setting("Flujo", selected.flow, 0.01f..1f) { onChange(selected.copy(flow = it)) }
+                  Setting("Espaciado", selected.spacing, 0.02f..1f) { onChange(selected.copy(spacing = it)) }
+                  Setting("Dispersión", selected.scatter, 0f..2f) { onChange(selected.copy(scatter = it)) }
+                  Setting("Forma de la punta", selected.roundness, 0.05f..1f) { onChange(selected.copy(roundness = it)) }
+                  Setting("Ángulo (grados)", selected.angleDegrees, -180f..180f, percent = false) {
+                      onChange(selected.copy(angleDegrees = it))
+                  }
+                  Setting("Rotación aleatoria", selected.rotationJitter, 0f..1f) { onChange(selected.copy(rotationJitter = it)) }
+                  Setting("Textura", selected.grain, 0f..1f) { onChange(selected.copy(grain = it)) }
+                  Setting("Tamaño del grano (px)", selected.grainScale, 1f..16f, percent = false) {
+                      onChange(selected.copy(grainScale = it))
+                  }
+                  Setting("Presión → tamaño", selected.pressureSize, 0f..1f) { onChange(selected.copy(pressureSize = it)) }
+                  Setting("Presión → opacidad", selected.pressureOpacity, 0f..1f) {
+                      onChange(selected.copy(pressureOpacity = it))
+                  }
+                  Setting("Inclinación → tamaño", selected.tiltSize, 0f..3f) { onChange(selected.copy(tiltSize = it)) }
+                  Setting("Estabilizador", selected.stabilization, 0f..1f) { onChange(selected.copy(stabilization = it)) }
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                      Text("Girar según el trazo", Modifier.weight(1f))
+                      Switch(selected.followDirection, { onChange(selected.copy(followDirection = it)) })
+                  }
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      Button(onClick = { naming = true }) { Text("Guardar como nuevo") }
+                      if (isCustom(selected)) TextButton(onClick = { onDelete(selected) }) { Text("Eliminar") }
+                  }
+              }
+              if (naming) {
+                  var name by rememberSaveable { mutableStateOf("${selected.name} propio") }
+                  AlertDialog(
+                      onDismissRequest = { naming = false },
+                      title = { Text("Nuevo pincel") },
+                      text = { OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("Nombre") }) },
+                      confirmButton = {
+                          TextButton(
+                              enabled = name.isNotBlank(),
+                              onClick = {
+                                  onSaveAsNew(name.trim())
+                                  naming = false
+                              },
+                          ) { Text("Guardar") }
+                      },
+                      dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancelar") } },
+                  )
+              }
+          }
+
+          @Composable
+          private fun Setting(
+              label: String,
+              value: Float,
+              range: ClosedFloatingPointRange<Float>,
+              percent: Boolean = true,
+              onChange: (Float) -> Unit,
+          ) {
+              Column {
+                  val shown = if (percent) "${(value * 100).roundToInt()} %" else "${value.roundToInt()}"
+                  Text("$label: $shown", style = MaterialTheme.typography.bodySmall)
+                  Slider(value.coerceIn(range), onChange, valueRange = range)
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-brushes/src/main/kotlin/com/carlink/studio/feature/brushes'
+          cat > 'project/feature-brushes/src/main/kotlin/com/carlink/studio/feature/brushes/BrushPreview.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.brushes
+
+          import android.graphics.Bitmap
+          import androidx.compose.foundation.Image
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.remember
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.asImageBitmap
+          import androidx.compose.ui.layout.ContentScale
+          import com.carlink.studio.engine.brush.Brush
+          import com.carlink.studio.engine.brush.StrokeBuilder
+          import com.carlink.studio.engine.brush.StrokeSample
+          import com.carlink.studio.engine.raster.RasterDocument
+          import kotlin.math.PI
+          import kotlin.math.sin
+
+          private const val WIDTH = 240
+          private const val HEIGHT = 56
+
+          /** Trazo de muestra generado con el propio motor. */
+          private fun renderPreview(brush: Brush, color: Int): Bitmap {
+              val shown = brush.copy(size = brush.size.coerceAtMost(26f), eraser = false, stabilization = 0f)
+              val document = RasterDocument(WIDTH, HEIGHT)
+              val builder = StrokeBuilder(shown)
+              fun sample(step: Int): StrokeSample {
+                  val t = step / 24f
+                  return StrokeSample(
+                      18f + t * (WIDTH - 36),
+                      HEIGHT / 2f + sin(t * 2f * PI.toFloat()) * 12f,
+                      0.2f + 0.8f * sin(t * PI.toFloat()),
+                  )
+              }
+              document.beginStroke(color, shown.opacity, false)
+              document.stamp(builder.begin(sample(0)))
+              for (step in 1..24) document.stamp(builder.add(sample(step)))
+              document.stamp(builder.end())
+              document.endStroke()
+              val pixels = IntArray(WIDTH * HEIGHT) { document.pixel(it % WIDTH, it / WIDTH) }
+              return Bitmap.createBitmap(pixels, WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+          }
+
+          @Composable
+          internal fun BrushPreview(brush: Brush, color: Int, modifier: Modifier = Modifier) {
+              val image = remember(brush, color) { renderPreview(brush, color).asImageBitmap() }
+              Image(image, contentDescription = null, modifier = modifier, contentScale = ContentScale.Fit)
+          }
+          CARLINK_EOF
+
+      - name: Crear feature-canvas
+        run: |
+          mkdir -p 'project/feature-canvas'
+          cat > 'project/feature-canvas/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio.feature.canvas"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              buildFeatures { compose = true }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation(project(":core-ui"))
+              implementation(project(":core-rendering"))
+              implementation(project(":feature-brushes"))
+              implementation(libs.androidx.activity.compose)
+              implementation(libs.androidx.lifecycle.viewmodel.compose)
+              implementation(libs.androidx.lifecycle.runtime.compose)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-canvas/src/main/kotlin/com/carlink/studio/feature/canvas'
+          cat > 'project/feature-canvas/src/main/kotlin/com/carlink/studio/feature/canvas/CanvasScreen.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.canvas
+
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.border
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.BoxWithConstraints
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.Row
+                    import androidx.compose.foundation.layout.fillMaxHeight
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.layout.size
+          import androidx.compose.foundation.layout.width
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.shape.CircleShape
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.automirrored.filled.ArrowBack
+          import androidx.compose.material.icons.filled.MoreVert
+          import androidx.compose.material3.AlertDialog
+          import androidx.compose.material3.CircularProgressIndicator
+          import androidx.compose.material3.DropdownMenu
+          import androidx.compose.material3.DropdownMenuItem
+          import androidx.compose.material3.ExperimentalMaterial3Api
+          import androidx.compose.material3.Icon
+          import androidx.compose.material3.IconButton
+          import androidx.compose.material3.IconButtonDefaults
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.ModalBottomSheet
+          import androidx.compose.material3.Slider
+          import androidx.compose.material3.Surface
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.TextButton
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.DisposableEffect
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.remember
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.draw.clipToBounds
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.vector.ImageVector
+          import androidx.compose.ui.semantics.contentDescription
+          import androidx.compose.ui.semantics.semantics
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.viewinterop.AndroidView
+          import androidx.lifecycle.Lifecycle
+          import androidx.lifecycle.LifecycleEventObserver
+          import androidx.lifecycle.compose.LocalLifecycleOwner
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import com.carlink.studio.core.rendering.CanvasKey
+          import com.carlink.studio.core.rendering.DrawingView
+          import com.carlink.studio.core.ui.EmptyState
+          import com.carlink.studio.engine.brush.Brush
+          import com.carlink.studio.feature.brushes.BrushPanel
+          import kotlin.math.pow
+          import kotlin.math.roundToInt
+
+          private enum class Panel { NONE, BRUSHES, COLOR }
+
+          @Composable
+          fun CanvasScreen(viewModel: CanvasViewModel, onBack: () -> Unit) {
+              val canvas by viewModel.canvas.collectAsStateWithLifecycle()
+              when (val current = canvas) {
+                  CanvasState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                      CircularProgressIndicator()
+                  }
+                  CanvasState.Missing -> Column {
+                      TextButton(onClick = onBack) { Text("Volver") }
+                      EmptyState("El proyecto ya no existe.")
+                  }
+                  is CanvasState.Ready -> Editor(viewModel, current, onBack)
+              }
+          }
+
+          @OptIn(ExperimentalMaterial3Api::class)
+          @Composable
+          private fun Editor(viewModel: CanvasViewModel, ready: CanvasState.Ready, onBack: () -> Unit) {
+              val session = ready.session
+              val tools by viewModel.tools.collectAsStateWithLifecycle()
+              val state by session.state.collectAsStateWithLifecycle()
+              val options by viewModel.options.collectAsStateWithLifecycle()
+              var panel by rememberSaveable { mutableStateOf(Panel.NONE) }
+              var confirmClear by rememberSaveable { mutableStateOf(false) }
+              var view by remember { mutableStateOf<DrawingView?>(null) }
+
+              // Guardado al pasar a segundo plano.
+              val owner = LocalLifecycleOwner.current
+              DisposableEffect(owner, session) {
+                  val observer = LifecycleEventObserver { _, event ->
+                      if (event == Lifecycle.Event.ON_STOP) {
+                          session.endStroke()
+                          session.save()
+                      }
+                  }
+                  owner.lifecycle.addObserver(observer)
+                  onDispose { owner.lifecycle.removeObserver(observer) }
+              }
+
+              val brushPanel: @Composable () -> Unit = {
+                  BrushPanel(
+                      brushes = tools.brushes,
+                      selected = tools.active,
+                      onSelect = viewModel::select,
+                      onChange = viewModel::adjust,
+                      onSaveAsNew = viewModel::saveAsNew,
+                      onDelete = viewModel::deleteBrush,
+                      isCustom = viewModel::isCustom,
+                  )
+              }
+              val colorPanel: @Composable () -> Unit = { ColorPanel(tools.color, tools.recentColors, viewModel::setColor) }
+
+              BoxWithConstraints(Modifier.fillMaxSize()) {
+                  val wide = maxWidth >= 840.dp
+                  Column(Modifier.fillMaxSize()) {
+                      Surface(tonalElevation = 3.dp) {
+                          Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                              IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
+                              Text(
+                                  ready.project.name,
+                                  Modifier.weight(1f),
+                                  style = MaterialTheme.typography.titleMedium,
+                                  maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis,
+                              )
+                              ToolButton(CanvasIcons.Undo, "Deshacer", enabled = state.canUndo) { session.undo() }
+                              ToolButton(CanvasIcons.Redo, "Rehacer", enabled = state.canRedo) { session.redo() }
+                              ToolButton(CanvasIcons.Fit, "Ajustar a la pantalla") { view?.fitToScreen() }
+                              CanvasMenu(viewModel, options) { confirmClear = true }
+                          }
+                      }
+                      Row(Modifier.weight(1f)) {
+                          if (wide) {
+                              Surface(tonalElevation = 3.dp) {
+                                  Column(Modifier.fillMaxHeight().padding(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                      ToolButtons(tools, viewModel, panel) { panel = if (panel == it) Panel.NONE else it }
+                                  }
+                              }
+                          }
+                          Column(Modifier.weight(1f)) {
+                              Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                                  AndroidView(
+                                      factory = { context -> DrawingView(context, session, viewModel.viewport).also { view = it } },
+                                      modifier = Modifier.fillMaxSize(),
+                                      update = { target ->
+                                          target.brush = tools.brush
+                                          target.eraser = tools.eraser
+                                          target.erasing = tools.erasing
+                                          target.color = tools.color
+                                          target.options = options
+                                          target.onKey = { key ->
+                                              when (key) {
+                                                  CanvasKey.UNDO -> session.undo()
+                                                  CanvasKey.REDO -> session.redo()
+                                                  CanvasKey.BRUSH -> viewModel.setErasing(false)
+                                                  CanvasKey.ERASER -> viewModel.setErasing(true)
+                                                  CanvasKey.SMALLER -> viewModel.resize(0.85f)
+                                                  CanvasKey.LARGER -> viewModel.resize(1.18f)
+                                              }
+                                          }
+                                          target.invalidate()
+                                      },
+                                  )
+                                  if (state.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
+                              }
+                              Surface(tonalElevation = 3.dp) {
+                                  Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                                      QuickSliders(tools.active, viewModel::adjust)
+                                      if (!wide) {
+                                          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                              ToolButtons(tools, viewModel, panel) { panel = it }
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                          if (wide && panel != Panel.NONE) {
+                              Surface(tonalElevation = 1.dp) {
+                                  Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+                                      if (panel == Panel.BRUSHES) brushPanel() else colorPanel()
+                                  }
+                              }
+                          }
+                      }
+                  }
+                  if (!wide && panel != Panel.NONE) {
+                      ModalBottomSheet(onDismissRequest = { panel = Panel.NONE }) {
+                          Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                              if (panel == Panel.BRUSHES) brushPanel() else colorPanel()
+                          }
+                      }
+                  }
+              }
+
+              if (confirmClear) {
+                  AlertDialog(
+                      onDismissRequest = { confirmClear = false },
+                      title = { Text("Limpiar lienzo") },
+                      text = { Text("Se borrará todo el dibujo. Puedes deshacerlo mientras el lienzo siga abierto.") },
+                      confirmButton = {
+                          TextButton(onClick = {
+                              session.clear()
+                              confirmClear = false
+                          }) { Text("Limpiar") }
+                      },
+                      dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancelar") } },
+                  )
+              }
+              state.fatal?.let { message ->
+                  AlertDialog(
+                      onDismissRequest = onBack,
+                      text = { Text(message) },
+                      confirmButton = { TextButton(onClick = onBack) { Text("Volver") } },
+                  )
+              }
+              (state.warning ?: tools.error)?.let { message ->
+                  fun dismiss() {
+                      session.dismissWarning()
+                      viewModel.dismissError()
+                  }
+                  AlertDialog(
+                      onDismissRequest = { dismiss() },
+                      text = { Text(message) },
+                      confirmButton = { TextButton(onClick = { dismiss() }) { Text("Aceptar") } },
+                  )
+              }
+          }
+
+          @Composable
+          private fun ToolButtons(tools: ToolState, viewModel: CanvasViewModel, panel: Panel, open: (Panel) -> Unit) {
+              ToolButton(CanvasIcons.Brush, "Pincel", selected = !tools.erasing) { viewModel.setErasing(false) }
+              ToolButton(CanvasIcons.Eraser, "Borrador", selected = tools.erasing) { viewModel.setErasing(true) }
+              ToolButton(CanvasIcons.Sliders, "Pinceles y ajustes", selected = panel == Panel.BRUSHES) { open(Panel.BRUSHES) }
+              Box(
+                  Modifier.size(48.dp).padding(8.dp).clip(CircleShape).background(Color(tools.color))
+                      .border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                      .clickable { open(Panel.COLOR) }
+                      .semantics { contentDescription = "Elegir color" },
+              )
+          }
+
+          @Composable
+          private fun ToolButton(
+              icon: ImageVector,
+              label: String,
+              enabled: Boolean = true,
+              selected: Boolean = false,
+              onClick: () -> Unit,
+          ) {
+              IconButton(
+                  onClick = onClick,
+                  enabled = enabled,
+                  colors = if (selected) {
+                      IconButtonDefaults.iconButtonColors(
+                          containerColor = MaterialTheme.colorScheme.primary,
+                          contentColor = MaterialTheme.colorScheme.onPrimary,
+                      )
+                  } else {
+                      IconButtonDefaults.iconButtonColors()
+                  },
+              ) { Icon(icon, contentDescription = label) }
+          }
+
+          /** Tamaño (escala no lineal, más precisa en puntas finas) y opacidad. */
+          @Composable
+          private fun QuickSliders(brush: Brush, onChange: (Brush) -> Unit) {
+              val span = Brush.MAX_SIZE - Brush.MIN_SIZE
+              val position = ((brush.size - Brush.MIN_SIZE) / span).coerceIn(0f, 1f).pow(0.5f)
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Text("${brush.size.roundToInt()} px", Modifier.width(52.dp), style = MaterialTheme.typography.labelSmall)
+                  Slider(
+                      position,
+                      { onChange(brush.copy(size = Brush.MIN_SIZE + it * it * span)) },
+                      Modifier.weight(1f).semantics { contentDescription = "Tamaño" },
+                  )
+                  Slider(
+                      brush.opacity,
+                      { onChange(brush.copy(opacity = it)) },
+                      Modifier.weight(1f).semantics { contentDescription = "Opacidad" },
+                      valueRange = 0.01f..1f,
+                  )
+                  Text("${(brush.opacity * 100).roundToInt()} %", Modifier.width(40.dp), style = MaterialTheme.typography.labelSmall)
+              }
+          }
+
+          @Composable
+          private fun CanvasMenu(
+              viewModel: CanvasViewModel,
+              options: com.carlink.studio.core.model.CanvasOptions,
+              onClear: () -> Unit,
+          ) {
+              var open by remember { mutableStateOf(false) }
+              Box {
+                  IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "Opciones del lienzo") }
+                  DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                      fun mark(on: Boolean) = if (on) "Sí" else "No"
+                      DropdownMenuItem(
+                          text = { Text("Dibujar solo con lápiz: ${mark(options.stylusOnly)}") },
+                          onClick = { viewModel.setOptions(options.copy(stylusOnly = !options.stylusOnly)) },
+                      )
+                      DropdownMenuItem(
+                          text = { Text("Girar con dos dedos: ${mark(options.rotationGesture)}") },
+                          onClick = { viewModel.setOptions(options.copy(rotationGesture = !options.rotationGesture)) },
+                      )
+                      DropdownMenuItem(
+                          text = { Text("Toques para deshacer/rehacer: ${mark(options.tapGestures)}") },
+                          onClick = { viewModel.setOptions(options.copy(tapGestures = !options.tapGestures)) },
+                      )
+                      DropdownMenuItem(
+                          text = { Text("Limpiar lienzo") },
+                          onClick = {
+                              open = false
+                              onClear()
+                          },
+                      )
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-canvas/src/main/kotlin/com/carlink/studio/feature/canvas'
+          cat > 'project/feature-canvas/src/main/kotlin/com/carlink/studio/feature/canvas/CanvasViewModel.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.canvas
+
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.viewModelScope
+          import androidx.lifecycle.viewmodel.initializer
+          import androidx.lifecycle.viewmodel.viewModelFactory
+          import com.carlink.studio.core.model.CanvasOptions
+          import com.carlink.studio.core.model.PreferencesRepository
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.model.ProjectRepository
+          import com.carlink.studio.core.model.TextStorage
+          import com.carlink.studio.core.model.Viewport
+          import com.carlink.studio.core.rendering.DrawingSession
+          import com.carlink.studio.engine.brush.Brush
+          import com.carlink.studio.engine.brush.BrushCodec
+          import com.carlink.studio.engine.brush.BrushPresets
+          import java.io.IOException
+          import java.util.UUID
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.SharingStarted
+          import kotlinx.coroutines.flow.asStateFlow
+          import kotlinx.coroutines.flow.map
+          import kotlinx.coroutines.flow.stateIn
+          import kotlinx.coroutines.flow.update
+          import kotlinx.coroutines.launch
+
+          data class ToolState(
+              val brushes: List<Brush> = BrushPresets.all,
+              val brush: Brush = BrushPresets.INK,
+              val eraser: Brush = BrushPresets.ERASER,
+              val erasing: Boolean = false,
+              val color: Int = 0xFF000000.toInt(),
+              val recentColors: List<Int> = emptyList(),
+              val error: String? = null,
+          ) {
+              val active get() = if (erasing) eraser else brush
+          }
+
+          sealed interface CanvasState {
+              data object Loading : CanvasState
+              data object Missing : CanvasState
+              data class Ready(val project: Project, val session: DrawingSession) : CanvasState
+          }
+
+          class CanvasViewModel(
+              projectId: String,
+              repository: ProjectRepository,
+              private val preferences: PreferencesRepository,
+              private val brushStorage: TextStorage,
+              createSession: (Project) -> DrawingSession,
+          ) : ViewModel() {
+              private val _canvas = MutableStateFlow<CanvasState>(CanvasState.Loading)
+              val canvas = _canvas.asStateFlow()
+
+              private val _tools = MutableStateFlow(ToolState())
+              val tools = _tools.asStateFlow()
+
+              val options = preferences.preferences.map { it.canvas }
+                  .stateIn(viewModelScope, SharingStarted.Eagerly, CanvasOptions())
+
+              val viewport = Viewport()
+
+              init {
+                  viewModelScope.launch {
+                      val project = repository.find(projectId)
+                      _canvas.value = if (project == null) {
+                          CanvasState.Missing
+                      } else {
+                          CanvasState.Ready(project, createSession(project))
+                      }
+                  }
+                  viewModelScope.launch {
+                      val custom = BrushCodec.decode(brushStorage.read())
+                      _tools.update { it.copy(brushes = BrushPresets.all + custom) }
+                  }
+              }
+
+              fun select(brush: Brush) = _tools.update {
+                  if (brush.eraser) it.copy(eraser = brush, erasing = true) else it.copy(brush = brush, erasing = false)
+              }
+
+              /** Ajusta el pincel en uso sin alterar el recurso guardado. */
+              fun adjust(brush: Brush) = _tools.update {
+                  val safe = brush.sanitized()
+                  if (safe.eraser) it.copy(eraser = safe) else it.copy(brush = safe)
+              }
+
+              fun setErasing(erasing: Boolean) = _tools.update { it.copy(erasing = erasing) }
+
+              fun resize(factor: Float) = adjust(_tools.value.active.let { it.copy(size = it.size * factor) })
+
+              fun setColor(color: Int) = _tools.update { it.copy(color = color, erasing = false) }
+
+              /** Registra el color actual al empezar a dibujar con él. */
+              fun rememberColor() = _tools.update {
+                  if (it.erasing) it else it.copy(recentColors = (listOf(it.color) + it.recentColors).distinct().take(6))
+              }
+
+              fun saveAsNew(name: String) {
+                  val copy = _tools.value.active.copy(id = "custom-${UUID.randomUUID()}", name = name)
+                  _tools.update { it.copy(brushes = it.brushes + copy) }
+                  select(copy)
+                  persistBrushes()
+              }
+
+              fun deleteBrush(brush: Brush) {
+                  if (!isCustom(brush)) return
+                  _tools.update { it.copy(brushes = it.brushes.filterNot { other -> other.id == brush.id }) }
+                  select(if (brush.eraser) BrushPresets.ERASER else BrushPresets.INK)
+                  persistBrushes()
+              }
+
+              fun isCustom(brush: Brush) = brush.id.startsWith("custom-")
+
+              fun setOptions(options: CanvasOptions) {
+                  viewModelScope.launch { preferences.setCanvasOptions(options) }
+              }
+
+              fun dismissError() = _tools.update { it.copy(error = null) }
+
+              private fun persistBrushes() {
+                  val custom = _tools.value.brushes.filter(::isCustom)
+                  viewModelScope.launch {
+                      try {
+                          brushStorage.write(BrushCodec.encode(custom))
+                      } catch (_: IOException) {
+                          _tools.update { it.copy(error = "No se pudieron guardar los pinceles.") }
+                      }
+                  }
+              }
+
+              override fun onCleared() {
+                  (_canvas.value as? CanvasState.Ready)?.session?.close()
+              }
+
+              companion object {
+                  fun factory(
+                      projectId: String,
+                      repository: ProjectRepository,
+                      preferences: PreferencesRepository,
+                      brushStorage: TextStorage,
+                      createSession: (Project) -> DrawingSession,
+                  ) = viewModelFactory {
+                      initializer { CanvasViewModel(projectId, repository, preferences, brushStorage, createSession) }
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-canvas/src/main/kotlin/com/carlink/studio/feature/canvas'
+          cat > 'project/feature-canvas/src/main/kotlin/com/carlink/studio/feature/canvas/ColorPanel.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.canvas
+
+          import androidx.compose.foundation.Canvas
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.gestures.detectDragGestures
+          import androidx.compose.foundation.gestures.detectTapGestures
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.height
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.layout.size
+          import androidx.compose.foundation.shape.CircleShape
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.remember
+          import androidx.compose.runtime.rememberUpdatedState
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.geometry.Offset
+          import androidx.compose.ui.graphics.Brush
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.drawscope.Stroke
+          import androidx.compose.ui.input.pointer.pointerInput
+          import androidx.compose.ui.semantics.contentDescription
+          import androidx.compose.ui.semantics.semantics
+          import androidx.compose.ui.unit.dp
+          
+          private val SWATCHES = listOf(
+              0xFF000000, 0xFF55585F, 0xFFA7AAB1, 0xFFFFFFFF, 0xFFD32F2F, 0xFFF57C00,
+              0xFFFBC02D, 0xFF388E3C, 0xFF0097A7, 0xFF1C3F94, 0xFF7B1FA2, 0xFF8D5524,
+          ).map { it.toInt() }
+
+          private fun hsvOf(color: Int) = FloatArray(3).also { android.graphics.Color.colorToHSV(color, it) }
+
+          /** Selector HSV: cuadro de saturación y brillo, barra de tono y muestras rápidas. */
+          @Composable
+          internal fun ColorPanel(color: Int, recent: List<Int>, onColor: (Int) -> Unit, modifier: Modifier = Modifier) {
+              var hsv by remember { mutableStateOf(hsvOf(color)) }
+              val emit by rememberUpdatedState(onColor)
+              fun update(hue: Float = hsv[0], saturation: Float = hsv[1], value: Float = hsv[2]) {
+                  hsv = floatArrayOf(hue, saturation, value)
+                  emit(android.graphics.Color.HSVToColor(hsv))
+              }
+              fun pick(chosen: Int) {
+                  hsv = hsvOf(chosen)
+                  emit(chosen)
+              }
+              Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                  Text("Color", style = MaterialTheme.typography.titleLarge)
+                  val pureHue = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], 1f, 1f)))
+                  PickArea(
+                      "Saturación y brillo",
+                      Modifier.fillMaxWidth().height(180.dp),
+                      onPick = { x, y -> update(saturation = x, value = 1f - y) },
+                  ) {
+                      Canvas(Modifier.matchParentSize()) {
+                          drawRect(Brush.horizontalGradient(listOf(Color.White, pureHue)))
+                          drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                          val at = Offset(hsv[1] * size.width, (1f - hsv[2]) * size.height)
+                          drawCircle(Color.Black, 10.dp.toPx(), at, style = Stroke(3.dp.toPx()))
+                          drawCircle(Color.White, 10.dp.toPx(), at, style = Stroke(1.5.dp.toPx()))
+                      }
+                  }
+                  PickArea("Tono", Modifier.fillMaxWidth().height(32.dp), onPick = { x, _ -> update(hue = x * 359.9f) }) {
+                      Canvas(Modifier.matchParentSize()) {
+                          val colors = (0..6).map { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 60f % 360f, 1f, 1f))) }
+                          drawRect(Brush.horizontalGradient(colors))
+                          val x = hsv[0] / 360f * size.width
+                          drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 4.dp.toPx())
+                      }
+                  }
+                  Text("#%06X".format(color and 0xFFFFFF), style = MaterialTheme.typography.bodyMedium)
+                  SWATCHES.chunked(6).forEach { row -> SwatchRow(row, ::pick) }
+                  if (recent.isNotEmpty()) {
+                      Text("Recientes", style = MaterialTheme.typography.labelLarge)
+                      SwatchRow(recent, ::pick)
+                  }
+              }
+          }
+
+          @Composable
+          private fun SwatchRow(colors: List<Int>, onPick: (Int) -> Unit) {
+              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  colors.forEach { swatch ->
+                      Box(
+                          Modifier.size(36.dp).clip(CircleShape).background(Color(swatch)).clickable { onPick(swatch) }
+                              .semantics { contentDescription = "Color %06X".format(swatch and 0xFFFFFF) },
+                      )
+                  }
+              }
+          }
+
+          @Composable
+          private fun PickArea(
+              description: String,
+              modifier: Modifier,
+              onPick: (Float, Float) -> Unit,
+              content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+          ) {
+              val pick by rememberUpdatedState(onPick)
+              Box(
+                  modifier.clip(MaterialTheme.shapes.small)
+                      .semantics { contentDescription = description }
+                      .pointerInput(Unit) {
+                          detectTapGestures { pick((it.x / size.width).coerceIn(0f, 1f), (it.y / size.height).coerceIn(0f, 1f)) }
+                      }
+                      .pointerInput(Unit) {
+                          detectDragGestures { change, _ ->
+                              change.consume()
+                              val at = change.position
+                              pick((at.x / size.width).coerceIn(0f, 1f), (at.y / size.height).coerceIn(0f, 1f))
+                          }
+                      },
+                  content = content,
+              )
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-canvas/src/main/kotlin/com/carlink/studio/feature/canvas'
+          cat > 'project/feature-canvas/src/main/kotlin/com/carlink/studio/feature/canvas/Icons.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.canvas
+
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.SolidColor
+          import androidx.compose.ui.graphics.StrokeCap
+          import androidx.compose.ui.graphics.StrokeJoin
+          import androidx.compose.ui.graphics.vector.ImageVector
+          import androidx.compose.ui.graphics.vector.addPathNodes
+          import androidx.compose.ui.unit.dp
+
+          private fun lineIcon(name: String, path: String): ImageVector =
+              ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+                  .addPath(
+                      pathData = addPathNodes(path),
+                      stroke = SolidColor(Color.White),
+                      strokeLineWidth = 1.8f,
+                      strokeLineCap = StrokeCap.Round,
+                      strokeLineJoin = StrokeJoin.Round,
+                  )
+                  .build()
+
+          internal object CanvasIcons {
+              val Brush = lineIcon("brush", "M20 4 L11 13 M9 13 C6 13 6 17 3 19 C8 21 12 19 11 15 Z")
+              val Eraser = lineIcon("eraser", "M4 15 L13 6 L19 12 L11 20 L9 20 Z M9 10 L15 16 M11 20 L21 20")
+              val Undo = lineIcon("undo", "M8 5 L4 9 L8 13 M4 9 L14 9 C22 9 22 19 14 19 L10 19")
+              val Redo = lineIcon("redo", "M16 5 L20 9 L16 13 M20 9 L10 9 C2 9 2 19 10 19 L14 19")
+              val Fit = lineIcon("fit", "M4 9 L4 4 L9 4 M15 4 L20 4 L20 9 M20 15 L20 20 L15 20 M9 20 L4 20 L4 15")
+              val Sliders = lineIcon("sliders", "M4 7 L20 7 M4 17 L20 17 M9 4 L9 10 M15 14 L15 20")
+          }
+          CARLINK_EOF
+
+      - name: Crear core-database
+        run: |
+          mkdir -p 'project/core-database'
+          cat > 'project/core-database/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.ksp)
+          }
+
+          android {
+              namespace = "com.carlink.studio.core.database"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+              testOptions { unitTests.isIncludeAndroidResources = true }
+          }
+
+          ksp {
+              arg("room.schemaLocation", "$projectDir/schemas")
+          }
+
+          dependencies {
+              api(project(":core-model"))
+              implementation(libs.room.runtime)
+              implementation(libs.room.ktx)
+              ksp(libs.room.compiler)
+              testImplementation(libs.junit)
+              testImplementation(libs.robolectric)
+              testImplementation(libs.androidx.test.core)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-database/src/main/kotlin/com/carlink/studio/core/database'
+          cat > 'project/core-database/src/main/kotlin/com/carlink/studio/core/database/CarlinkDatabase.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.database
+
+          import androidx.room.Database
+          import androidx.room.RoomDatabase
+
+          @Database(entities = [ProjectEntity::class], version = 1, exportSchema = true)
+          internal abstract class CarlinkDatabase : RoomDatabase() {
+              abstract fun projectDao(): ProjectDao
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-database/src/main/kotlin/com/carlink/studio/core/database'
+          cat > 'project/core-database/src/main/kotlin/com/carlink/studio/core/database/ProjectDao.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.database
+
+          import androidx.room.Dao
+          import androidx.room.Insert
+          import androidx.room.Query
+          import androidx.room.Update
+          import kotlinx.coroutines.flow.Flow
+
+          @Dao
+          internal interface ProjectDao {
+              @Query("SELECT * FROM projects ORDER BY updatedAtMillis DESC")
+              fun observeAll(): Flow<List<ProjectEntity>>
+
+              @Query("SELECT * FROM projects WHERE id = :id")
+              fun observe(id: String): Flow<ProjectEntity?>
+
+              @Query("SELECT * FROM projects WHERE id = :id")
+              suspend fun find(id: String): ProjectEntity?
+
+              @Query("SELECT name FROM projects")
+              suspend fun names(): List<String>
+
+              @Insert
+              suspend fun insert(entity: ProjectEntity)
+
+              @Update
+              suspend fun update(entity: ProjectEntity)
+
+              @Query("DELETE FROM projects WHERE id = :id")
+              suspend fun delete(id: String)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-database/src/main/kotlin/com/carlink/studio/core/database'
+          cat > 'project/core-database/src/main/kotlin/com/carlink/studio/core/database/ProjectEntity.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.database
+
+          import androidx.room.Entity
+          import androidx.room.PrimaryKey
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.Project
+
+          @Entity(tableName = "projects")
+          internal data class ProjectEntity(
+              @PrimaryKey val id: String,
+              val name: String,
+              val widthPx: Int,
+              val heightPx: Int,
+              val dpi: Int,
+              val createdAtMillis: Long,
+              val updatedAtMillis: Long,
+          )
+
+          internal fun ProjectEntity.toModel() =
+              Project(id, name, CanvasSpec(widthPx, heightPx, dpi), createdAtMillis, updatedAtMillis)
+
+          internal fun Project.toEntity() = ProjectEntity(
+              id, name, canvas.widthPx, canvas.heightPx, canvas.dpi, createdAtMillis, updatedAtMillis,
+          )
+          CARLINK_EOF
+          mkdir -p 'project/core-database/src/main/kotlin/com/carlink/studio/core/database'
+          cat > 'project/core-database/src/main/kotlin/com/carlink/studio/core/database/RoomProjectRepository.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.database
+
+          import android.content.Context
+          import androidx.room.Room
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.model.ProjectRepository
+          import kotlinx.coroutines.flow.map
+
+          internal class RoomProjectRepository(private val dao: ProjectDao) : ProjectRepository {
+              override fun observeProjects() = dao.observeAll().map { list -> list.map { it.toModel() } }
+              override fun observeProject(id: String) = dao.observe(id).map { it?.toModel() }
+              override suspend fun find(id: String) = dao.find(id)?.toModel()
+              override suspend fun allNames() = dao.names()
+              override suspend fun insert(project: Project) = dao.insert(project.toEntity())
+              override suspend fun update(project: Project) = dao.update(project.toEntity())
+              override suspend fun delete(id: String) = dao.delete(id)
+          }
+
+          /** Punto de entrada del módulo. Debe llamarse una sola vez por proceso. */
+          fun createProjectRepository(context: Context): ProjectRepository {
+              val database = Room.databaseBuilder(
+                  context.applicationContext,
+                  CarlinkDatabase::class.java,
+                  "carlink.db",
+              ).build()
+              return RoomProjectRepository(database.projectDao())
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-database/src/test/kotlin/com/carlink/studio/core/database'
+          cat > 'project/core-database/src/test/kotlin/com/carlink/studio/core/database/RoomProjectRepositoryTest.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.database
+
+          import android.content.Context
+          import androidx.room.Room
+          import androidx.test.core.app.ApplicationProvider
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.Project
+          import kotlinx.coroutines.flow.first
+          import kotlinx.coroutines.runBlocking
+          import org.junit.After
+          import org.junit.Assert.assertEquals
+          import org.junit.Assert.assertNull
+          import org.junit.Test
+          import org.junit.runner.RunWith
+          import org.robolectric.RobolectricTestRunner
+          import org.robolectric.annotation.Config
+
+          @RunWith(RobolectricTestRunner::class)
+          @Config(sdk = [34])
+          class RoomProjectRepositoryTest {
+              private val context = ApplicationProvider.getApplicationContext<Context>()
+              private val dbName = "test.db"
+              private var database = open()
+              private val repository get() = RoomProjectRepository(database.projectDao())
+
+              private fun open() =
+                  Room.databaseBuilder(context, CarlinkDatabase::class.java, dbName).build()
+
+              private fun project(id: String, updated: Long) =
+                  Project(id, "P$id", CanvasSpec(10, 20, 72), 1L, updated)
+
+              @After fun tearDown() {
+                  database.close()
+                  context.deleteDatabase(dbName)
+              }
+
+              @Test fun projectsSurviveReopeningTheDatabase() = runBlocking {
+                  repository.insert(project("a", 1))
+                  database.close()
+                  database = open()
+                  assertEquals(project("a", 1), repository.find("a"))
+              }
+
+              @Test fun listIsSortedAndReflectsChanges() = runBlocking {
+                  repository.insert(project("a", 1))
+                  repository.insert(project("b", 2))
+                  assertEquals(listOf("b", "a"), repository.observeProjects().first().map { it.id })
+                  repository.update(project("a", 3))
+                  assertEquals(listOf("a", "b"), repository.observeProjects().first().map { it.id })
+                  repository.delete("a")
+                  assertNull(repository.find("a"))
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear core-storage
+        run: |
+          mkdir -p 'project/core-storage'
+          cat > 'project/core-storage/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+          }
+
+          android {
+              namespace = "com.carlink.studio.core.storage"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              api(project(":core-model"))
+              implementation(libs.datastore.preferences)
+              testImplementation(libs.junit)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-storage/src/main/kotlin/com/carlink/studio/core/storage'
+          cat > 'project/core-storage/src/main/kotlin/com/carlink/studio/core/storage/DataStorePreferencesRepository.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.storage
+
+          import android.content.Context
+          import androidx.datastore.core.DataStore
+          import androidx.datastore.preferences.core.Preferences
+          import androidx.datastore.preferences.core.booleanPreferencesKey
+          import androidx.datastore.preferences.core.edit
+          import androidx.datastore.preferences.core.emptyPreferences
+          import androidx.datastore.preferences.core.intPreferencesKey
+          import androidx.datastore.preferences.core.stringPreferencesKey
+          import androidx.datastore.preferences.preferencesDataStore
+          import com.carlink.studio.core.model.CanvasOptions
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.PreferencesRepository
+          import com.carlink.studio.core.model.ThemeMode
+          import com.carlink.studio.core.model.UserPreferences
+          import java.io.IOException
+          import kotlinx.coroutines.flow.Flow
+          import kotlinx.coroutines.flow.catch
+          import kotlinx.coroutines.flow.map
+
+          private val THEME = stringPreferencesKey("theme_mode")
+          private val DPI = intPreferencesKey("default_dpi")
+          private val STYLUS_ONLY = booleanPreferencesKey("stylus_only")
+          private val ROTATION = booleanPreferencesKey("rotation_gesture")
+          private val TAPS = booleanPreferencesKey("tap_gestures")
+
+          internal class DataStorePreferencesRepository(
+              private val store: DataStore<Preferences>,
+          ) : PreferencesRepository {
+
+              override val preferences: Flow<UserPreferences> = store.data
+                  .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+                  .map { values ->
+                      val defaults = UserPreferences()
+                      UserPreferences(
+                          themeMode = ThemeMode.entries.firstOrNull { it.name == values[THEME] }
+                              ?: defaults.themeMode,
+                          defaultDpi = values[DPI] ?: defaults.defaultDpi,
+                          canvas = CanvasOptions(
+                              stylusOnly = values[STYLUS_ONLY] ?: defaults.canvas.stylusOnly,
+                              rotationGesture = values[ROTATION] ?: defaults.canvas.rotationGesture,
+                              tapGestures = values[TAPS] ?: defaults.canvas.tapGestures,
+                          ),
+                      )
+                  }
+
+              override suspend fun setThemeMode(mode: ThemeMode) {
+                  store.edit { it[THEME] = mode.name }
+              }
+
+              override suspend fun setDefaultDpi(dpi: Int) {
+                  val safe = dpi.coerceIn(CanvasSpec.MIN_DPI, CanvasSpec.MAX_DPI)
+                  store.edit { it[DPI] = safe }
+              }
+
+              override suspend fun setCanvasOptions(options: CanvasOptions) {
+                  store.edit {
+                      it[STYLUS_ONLY] = options.stylusOnly
+                      it[ROTATION] = options.rotationGesture
+                      it[TAPS] = options.tapGestures
+                  }
+              }
+          }
+
+          private val Context.userPreferences by preferencesDataStore(name = "user_preferences")
+
+          fun createPreferencesRepository(context: Context): PreferencesRepository =
+              DataStorePreferencesRepository(context.applicationContext.userPreferences)
+          CARLINK_EOF
+          mkdir -p 'project/core-storage/src/main/kotlin/com/carlink/studio/core/storage'
+          cat > 'project/core-storage/src/main/kotlin/com/carlink/studio/core/storage/FileStorage.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.storage
+
+          import com.carlink.studio.core.model.DrawingStorage
+          import com.carlink.studio.core.model.TextStorage
+          import com.carlink.studio.core.model.writeAtomically
+          import java.io.File
+          import java.io.IOException
+          import java.util.concurrent.ExecutorService
+          import java.util.concurrent.Executors
+          import kotlinx.coroutines.asCoroutineDispatcher
+          import kotlinx.coroutines.withContext
+
+          /**
+           * Archivos de dibujo y miniaturas. Todas las operaciones comparten [executor], un solo hilo,
+           * para que guardar, abrir, copiar y borrar se ejecuten en orden.
+           */
+          class FileDrawingStorage(private val root: File) : DrawingStorage {
+              val executor: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "carlink-drawing") }
+              private val dispatcher = executor.asCoroutineDispatcher()
+
+              fun drawingFile(id: String) = File(root, "$id.ckr")
+
+              fun thumbnailFile(id: String) = File(root, "$id.png")
+
+              override suspend fun copy(fromId: String, toId: String) = withContext(dispatcher) {
+                  copyIfPresent(drawingFile(fromId), drawingFile(toId))
+                  copyIfPresent(thumbnailFile(fromId), thumbnailFile(toId))
+              }
+
+              override suspend fun delete(id: String) = withContext(dispatcher) {
+                  drawingFile(id).delete()
+                  thumbnailFile(id).delete()
+                  Unit
+              }
+
+              private fun copyIfPresent(from: File, to: File) {
+                  if (from.isFile) to.writeAtomically { output -> from.inputStream().use { it.copyTo(output) } }
+              }
+          }
+
+          class FileTextStorage(private val file: File) : TextStorage {
+              private val executor = Executors.newSingleThreadExecutor()
+              private val dispatcher = executor.asCoroutineDispatcher()
+
+              override suspend fun read(): String = withContext(dispatcher) {
+                  try {
+                      if (file.isFile) file.readText() else ""
+                  } catch (_: IOException) {
+                      ""
+                  }
+              }
+
+              override suspend fun write(text: String) = withContext(dispatcher) {
+                  file.writeAtomically { it.write(text.toByteArray()) }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-storage/src/test/kotlin/com/carlink/studio/core/storage'
+          cat > 'project/core-storage/src/test/kotlin/com/carlink/studio/core/storage/DataStorePreferencesRepositoryTest.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.storage
+
+          import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+          import com.carlink.studio.core.model.ThemeMode
+          import com.carlink.studio.core.model.UserPreferences
+          import java.io.File
+          import kotlinx.coroutines.CoroutineScope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.Job
+          import kotlinx.coroutines.cancel
+          import kotlinx.coroutines.flow.first
+          import kotlinx.coroutines.runBlocking
+          import org.junit.After
+          import org.junit.Assert.assertEquals
+          import org.junit.Rule
+          import org.junit.Test
+          import org.junit.rules.TemporaryFolder
+
+          class DataStorePreferencesRepositoryTest {
+              @get:Rule val folder = TemporaryFolder()
+              private val scope = CoroutineScope(Dispatchers.IO + Job())
+              
+              private val repository by lazy {
+                  val file = File(folder.root, "test.preferences_pb")
+                  DataStorePreferencesRepository(PreferenceDataStoreFactory.create(scope = scope) { file })
+              }
+
+              @After fun tearDown() = scope.cancel()
+
+              @Test fun defaultsThenPersistsChanges() = runBlocking {
+                  assertEquals(UserPreferences(), repository.preferences.first())
+                  repository.setThemeMode(ThemeMode.LIGHT)
+                  repository.setDefaultDpi(5000)
+                  assertEquals(UserPreferences(ThemeMode.LIGHT, 1200), repository.preferences.first())
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-storage/src/test/kotlin/com/carlink/studio/core/storage'
+          cat > 'project/core-storage/src/test/kotlin/com/carlink/studio/core/storage/FileStorageTest.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.storage
+
+          import com.carlink.studio.core.model.writeAtomically
+          import java.io.IOException
+          import kotlinx.coroutines.runBlocking
+          import org.junit.Assert.assertEquals
+          import org.junit.Assert.assertFalse
+          import org.junit.Assert.assertThrows
+          import org.junit.Rule
+          import org.junit.Test
+          import org.junit.rules.TemporaryFolder
+
+          class FileStorageTest {
+              @get:Rule val folder = TemporaryFolder()
+
+              @Test fun drawingsAreCopiedAndDeleted() = runBlocking {
+                  val storage = FileDrawingStorage(folder.root)
+                  storage.drawingFile("a").writeAtomically { it.write(7) }
+                  storage.copy("a", "b")
+                  storage.delete("a")
+                  assertFalse(storage.drawingFile("a").exists())
+                  assertEquals(7, storage.drawingFile("b").readBytes().single().toInt())
+              }
+             @Test fun interruptedWriteKeepsPreviousFile() {
+                  val file = folder.newFile("x")
+                  file.writeText("anterior")
+                  assertThrows(IOException::class.java) {
+                      file.writeAtomically {
+                          it.write(1)
+                          throw IOException("corte")
+                      }
+                  }
+                  assertEquals("anterior", file.readText())
+              }
+
+              @Test fun textRoundTrip() = runBlocking {
+                  val text = FileTextStorage(folder.root.resolve("brushes.txt"))
+                  assertEquals("", text.read())
+                  text.write("á\tb")
+                  assertEquals("á\tb", text.read())
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear core-ui
+        run: |
+          mkdir -p 'project/core-ui'
+          cat > 'project/core-ui/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio.core.ui"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              buildFeatures { compose = true }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              api(project(":core-model"))
+              api(platform(libs.compose.bom))
+              api(libs.compose.ui)
+              api(libs.compose.foundation)
+              api(libs.compose.material3)
+              api(libs.compose.icons)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-ui/src/main/kotlin/com/carlink/studio/core/ui'
+          cat > 'project/core-ui/src/main/kotlin/com/carlink/studio/core/ui/CarlinkTheme.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.ui
+
+          import androidx.compose.foundation.isSystemInDarkTheme
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.darkColorScheme
+          import androidx.compose.material3.lightColorScheme
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.graphics.Color
+          import com.carlink.studio.core.model.ThemeMode
+
+          private val Dark = darkColorScheme(
+              primary = Color(0xFFFFB454),
+              onPrimary = Color(0xFF2B1700),
+              primaryContainer = Color(0xFF5A3A0A),
+              onPrimaryContainer = Color(0xFFFFDDB0),
+              secondaryContainer = Color(0xFF33363D),
+              onSecondaryContainer = Color(0xFFE3E5EB),
+              background = Color(0xFF121316),
+              onBackground = Color(0xFFE6E6EA),
+              surface = Color(0xFF17181C),
+              onSurface = Color(0xFFE6E6EA),
+              surfaceVariant = Color(0xFF24262C),
+              onSurfaceVariant = Color(0xFFBFC2CA),
+          )
+
+          private val Light = lightColorScheme(
+              primary = Color(0xFF8A5100),
+              onPrimary = Color.White,
+              primaryContainer = Color(0xFFFFDDB0),
+              onPrimaryContainer = Color(0xFF2B1700),
+              background = Color(0xFFFAF9F7),
+              surface = Color(0xFFFAF9F7),
+          )
+
+          @Composable
+          fun isDarkTheme(mode: ThemeMode): Boolean = when (mode) {
+              ThemeMode.SYSTEM -> isSystemInDarkTheme()
+              ThemeMode.LIGHT -> false
+              ThemeMode.DARK -> true
+          }
+
+          @Composable
+          fun CarlinkTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
+              MaterialTheme(colorScheme = if (darkTheme) Dark else Light, content = content)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-ui/src/main/kotlin/com/carlink/studio/core/ui'
+          cat > 'project/core-ui/src/main/kotlin/com/carlink/studio/core/ui/Components.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.ui
+
+          import androidx.compose.foundation.clickable
+          import android.graphics.BitmapFactory
+          import androidx.compose.foundation.Image
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.aspectRatio
+          import androidx.compose.foundation.layout.height
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.produceState
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.ImageBitmap
+          import androidx.compose.ui.graphics.asImageBitmap
+          import androidx.compose.ui.layout.ContentScale
+          import java.io.File
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.material3.Card
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.text.style.TextAlign
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.dp
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.Project
+
+          fun CanvasSpec.describe(): String = "$widthPx × $heightPx px · $dpi ppp"
+
+          @Composable
+          fun ProjectSummary(project: Project, modifier: Modifier = Modifier) {
+              Column(modifier) {
+                  Text(
+                      project.name,
+                      style = MaterialTheme.typography.titleMedium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                      project.canvas.describe(),
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+              }
+          }
+
+          @Composable
+          fun ProjectCard(project: Project, thumbnail: File, onClick: () -> Unit, modifier: Modifier = Modifier) {
+              Card(modifier.fillMaxWidth().clickable(onClick = onClick)) {
+                  ProjectThumbnail(project, thumbnail)
+                  ProjectSummary(project, Modifier.padding(16.dp))
+              }
+          }
+
+          /** Vista previa del dibujo; un papel en blanco si todavía no se ha guardado ninguno. */
+          @Composable
+          fun ProjectThumbnail(project: Project, file: File, modifier: Modifier = Modifier) {
+              val image by produceState<ImageBitmap?>(null, file, project.updatedAtMillis) {
+                  value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }
+              }
+              Box(
+                  modifier.fillMaxWidth().height(180.dp).background(Color(0xFF2A2B2F)).padding(12.dp),
+                  contentAlignment = Alignment.Center,
+              ) {
+                  val ratio = project.canvas.widthPx.toFloat() / project.canvas.heightPx
+                  Box(Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = ratio < 1.5f).background(Color.White)) {
+                      image?.let {
+                          Image(it, contentDescription = "Vista previa de ${project.name}", Modifier.matchParentSize(), contentScale = ContentScale.Fit)
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun EmptyState(message: String, modifier: Modifier = Modifier) {
+              Column(
+                  modifier.fillMaxWidth().padding(32.dp),
+                  verticalArrangement = Arrangement.Center,
+                  horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                  Text(
+                      message,
+                      textAlign = TextAlign.Center,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear feature-home
+        run: |
+          mkdir -p 'project/feature-home'
+          cat > 'project/feature-home/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio.feature.home"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              buildFeatures { compose = true }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation(project(":core-model"))
+              implementation(project(":core-ui"))
+              implementation(libs.androidx.activity.compose)
+              implementation(libs.androidx.lifecycle.viewmodel.compose)
+              implementation(libs.androidx.lifecycle.runtime.compose)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home'
+          cat > 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home/HomeScreen.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.home
+
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.PaddingValues
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.material3.Button
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.LaunchedEffect
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import com.carlink.studio.core.ui.EmptyState
+          import com.carlink.studio.core.ui.ProjectCard
+          import java.io.File
+
+          @Composable
+          fun HomeScreen(
+              viewModel: HomeViewModel,
+              thumbnail: (String) -> File,
+              onOpenProject: (String) -> Unit,
+          ) {
+              val state by viewModel.state.collectAsStateWithLifecycle()
+              var showForm by rememberSaveable { mutableStateOf(false) }
+
+              LaunchedEffect(state.createdId) {
+                  state.createdId?.let { id ->
+                      showForm = false
+                      viewModel.clearCreation()
+                      onOpenProject(id)
+                  }
+              }
+
+              LazyColumn(
+                  Modifier.fillMaxSize(),
+                  contentPadding = PaddingValues(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                  item { Text("Carl-ink Studio", style = MaterialTheme.typography.headlineMedium) }
+                  item {
+                      Button(onClick = { showForm = true }, modifier = Modifier.fillMaxWidth()) {
+                          Text("Nuevo proyecto")
+                      }
+                  }
+                  item { Text("Recientes", style = MaterialTheme.typography.titleLarge) }
+                  if (state.recent.isEmpty()) {
+                      item { EmptyState("Todavía no hay proyectos.") }
+                  } else {
+                      items(state.recent, key = { it.id }) { project ->
+                          ProjectCard(project, thumbnail(project.id), onClick = { onOpenProject(project.id) })
+                      }
+                  }
+              }
+
+              if (showForm) {
+                  NewProjectDialog(
+                      defaultDpi = state.defaultDpi,
+                      error = state.error,
+                      saving = state.saving,
+                      onCreate = viewModel::create,
+                      onDismiss = {
+                          showForm = false
+                          viewModel.clearCreation()
+                      },
+                  )
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home'
+          cat > 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home/HomeViewModel.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.home
+
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.viewModelScope
+          import androidx.lifecycle.viewmodel.initializer
+          import androidx.lifecycle.viewmodel.viewModelFactory
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.PreferencesRepository
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.model.ProjectError
+          import com.carlink.studio.core.model.ProjectManager
+          import com.carlink.studio.core.model.ProjectRepository
+          import com.carlink.studio.core.model.ProjectResult
+          import com.carlink.studio.core.model.UserPreferences
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.SharingStarted
+          import kotlinx.coroutines.flow.StateFlow
+          import kotlinx.coroutines.flow.combine
+          import kotlinx.coroutines.flow.stateIn
+          import kotlinx.coroutines.flow.update
+          import kotlinx.coroutines.launch
+
+          data class HomeState(
+              val recent: List<Project> = emptyList(),
+              val defaultDpi: Int = UserPreferences().defaultDpi,
+              val error: ProjectError? = null,
+              val saving: Boolean = false,
+              val createdId: String? = null,
+          )
+
+          private data class CreationState(
+              val error: ProjectError? = null,
+              val saving: Boolean = false,
+              val createdId: String? = null,
+          )
+
+          class HomeViewModel(
+              repository: ProjectRepository,
+              preferences: PreferencesRepository,
+              private val manager: ProjectManager,
+          ) : ViewModel() {
+              private val creation = MutableStateFlow(CreationState())
+
+              val state: StateFlow<HomeState> = combine(
+                  repository.observeProjects(), preferences.preferences, creation,
+              ) { projects, prefs, form ->
+                  HomeState(projects.take(RECENT_LIMIT), prefs.defaultDpi, form.error, form.saving, form.createdId)
+              }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
+
+              fun create(name: String, canvas: CanvasSpec) {
+                  if (creation.value.saving) return
+                  creation.value = CreationState(saving = true)
+                  viewModelScope.launch {
+                      creation.value = when (val result = manager.create(name, canvas)) {
+                          is ProjectResult.Success -> CreationState(createdId = result.project.id)
+                          is ProjectResult.Failure -> CreationState(error = result.error)
+                      }
+                  }
+              }
+
+              fun clearCreation() = creation.update { CreationState() }
+
+              companion object {
+                  private const val RECENT_LIMIT = 5
+
+                  fun factory(
+                      repository: ProjectRepository,
+                      preferences: PreferencesRepository,
+                      manager: ProjectManager,
+                  ) = viewModelFactory {
+                      initializer { HomeViewModel(repository, preferences, manager) }
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home'
+          cat > 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home/NewProjectDialog.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.home
+
+          import androidx.compose.foundation.horizontalScroll
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.text.KeyboardOptions
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.AlertDialog
+          import androidx.compose.material3.AssistChip
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.OutlinedTextField
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.TextButton
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.text.input.KeyboardType
+          import androidx.compose.ui.unit.dp
+          import com.carlink.studio.core.model.CanvasPreset
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.ProjectError
+
+          @Composable
+          internal fun NewProjectDialog(
+              defaultDpi: Int,
+              error: ProjectError?,
+              saving: Boolean,
+              onCreate: (String, CanvasSpec) -> Unit,
+              onDismiss: () -> Unit,
+          ) {
+              var name by rememberSaveable { mutableStateOf("") }
+              var width by rememberSaveable { mutableStateOf("2048") }
+              var height by rememberSaveable { mutableStateOf("2048") }
+              var dpi by rememberSaveable { mutableStateOf(defaultDpi.toString()) }
+              // Un texto vacío o no numérico se convierte en 0 y el validador lo rechaza.
+              val canvas = CanvasSpec(width.toIntOrNull() ?: 0, height.toIntOrNull() ?: 0, dpi.toIntOrNull() ?: 0)
+
+              AlertDialog(
+                  onDismissRequest = onDismiss,
+                  title = { Text("Nuevo proyecto") },
+                  text = {
+                      Column(
+                          Modifier.verticalScroll(rememberScrollState()),
+                          verticalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                          OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true)
+                          Row(
+                              Modifier.horizontalScroll(rememberScrollState()),
+                              horizontalArrangement = Arrangement.spacedBy(8.dp),
+                          ) {
+                              CanvasPreset.entries.forEach { preset ->
+                                  AssistChip(
+                                      onClick = {
+                                          width = preset.spec.widthPx.toString()
+                                          height = preset.spec.heightPx.toString()
+                                          dpi = preset.spec.dpi.toString()
+                                      },
+                                      label = { Text(preset.label) },
+                                  )
+                              }
+                          }
+                          NumberField("Ancho (px)", width) { width = it }
+                          NumberField("Alto (px)", height) { height = it }
+                          NumberField("Resolución (ppp)", dpi) { dpi = it }
+                          if (canvas.widthPx > 0 && canvas.heightPx > 0) {
+                              Text(
+                                  "Memoria por capa completa: ${canvas.bytesPerRasterLayer / (1024 * 1024)} MB",
+                                  style = MaterialTheme.typography.bodySmall,
+                              )
+                          }
+                          error?.let { Text(it.message, color = MaterialTheme.colorScheme.error) }
+                      }
+                  },
+                  confirmButton = {
+                      TextButton(onClick = { onCreate(name, canvas) }, enabled = !saving) { Text("Crear") }
+                  },
+                  dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+              )
+          }
+
+          @Composable
+          private fun NumberField(label: String, value: String, onChange: (String) -> Unit) {
+              OutlinedTextField(
+                  value = value,
+                  onValueChange = { text -> onChange(text.filter(Char::isDigit).take(5)) },
+                  label = { Text(label) },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+              )
+          }
+          CARLINK_EOF
+
+      - name: Crear feature-gallery
+        run: |
+          mkdir -p 'project/feature-gallery'
+          cat > 'project/feature-gallery/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio.feature.gallery"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              buildFeatures { compose = true }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation(project(":core-model"))
+              implementation(project(":core-ui"))
+              implementation(libs.androidx.activity.compose)
+              implementation(libs.androidx.lifecycle.viewmodel.compose)
+              implementation(libs.androidx.lifecycle.runtime.compose)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery'
+          cat > 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery/GalleryScreen.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.gallery
+
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.PaddingValues
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.lazy.grid.GridCells
+          import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+          import androidx.compose.foundation.lazy.grid.items
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.MoreVert
+          import androidx.compose.material3.AlertDialog
+          import androidx.compose.material3.Card
+          import androidx.compose.material3.CircularProgressIndicator
+          import androidx.compose.material3.DropdownMenu
+          import androidx.compose.material3.DropdownMenuItem
+          import androidx.compose.material3.Icon
+          import androidx.compose.material3.IconButton
+          import androidx.compose.material3.OutlinedTextField
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.TextButton
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.remember
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.ui.EmptyState
+          import com.carlink.studio.core.ui.ProjectSummary
+          import com.carlink.studio.core.ui.ProjectThumbnail
+          import java.io.File
+     
+       @Composable
+          fun GalleryScreen(
+              viewModel: GalleryViewModel,
+              thumbnail: (String) -> File,
+              onOpenProject: (String) -> Unit,
+              onShowInfo: (String) -> Unit,
+          ) {
+              val projects by viewModel.projects.collectAsStateWithLifecycle()
+              val error by viewModel.error.collectAsStateWithLifecycle()
+              var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
+              var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
+              val list = projects
+
+              when {
+                  list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                      CircularProgressIndicator()
+                  }
+                  list.isEmpty() -> EmptyState(
+                      "La galería está vacía. Crea un proyecto desde Inicio.",
+                      Modifier.fillMaxSize(),
+                  )
+                  else -> LazyVerticalGrid(
+                      columns = GridCells.Adaptive(260.dp),
+                      modifier = Modifier.fillMaxSize(),
+                      contentPadding = PaddingValues(16.dp),
+                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                      verticalArrangement = Arrangement.spacedBy(12.dp),
+                  ) {
+                      items(list, key = { it.id }) { project ->
+                          GalleryItem(
+                              project = project,
+                              thumbnail = thumbnail(project.id),
+                              onInfo = { onShowInfo(project.id) },
+                              onOpen = { onOpenProject(project.id) },
+                              onRename = { renamingId = project.id },
+                              onDuplicate = { viewModel.duplicate(project.id) },
+                              onDelete = { deletingId = project.id },
+                          )
+                      }
+                  }
+              }
+
+              list?.firstOrNull { it.id == renamingId }?.let { project ->
+                  RenameDialog(
+                      initial = project.name,
+                      onConfirm = {
+                          viewModel.rename(project.id, it)
+                          renamingId = null
+                      },
+                      onDismiss = { renamingId = null },
+                  )
+              }
+
+              list?.firstOrNull { it.id == deletingId }?.let { project ->
+                  AlertDialog(
+                      onDismissRequest = { deletingId = null },
+                      title = { Text("Eliminar proyecto") },
+                      text = { Text("«${project.name}» se eliminará de forma permanente.") },
+                      confirmButton = {
+                          TextButton(onClick = {
+                              viewModel.delete(project.id)
+                              deletingId = null
+                          }) { Text("Eliminar") }
+                      },
+                      dismissButton = { TextButton(onClick = { deletingId = null }) { Text("Cancelar") } },
+                  )
+              }
+
+              error?.let { message ->
+                  AlertDialog(
+                      onDismissRequest = viewModel::dismissError,
+                      text = { Text(message) },
+                      confirmButton = { TextButton(onClick = viewModel::dismissError) { Text("Aceptar") } },
+                  )
+              }
+          }
+
+          @Composable
+          private fun GalleryItem(
+              project: Project,
+              thumbnail: File,
+              onInfo: () -> Unit,
+              onOpen: () -> Unit,
+              onRename: () -> Unit,
+              onDuplicate: () -> Unit,
+              onDelete: () -> Unit,
+          ) {
+              var menuOpen by remember { mutableStateOf(false) }
+              fun choose(action: () -> Unit) {
+                  menuOpen = false
+                  action()
+              }
+              Card(Modifier.clickable(onClick = onOpen)) {
+                  ProjectThumbnail(project, thumbnail)
+                  Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                      ProjectSummary(project, Modifier.weight(1f))
+                      Column {
+                          IconButton(onClick = { menuOpen = true }) {
+                              Icon(Icons.Filled.MoreVert, contentDescription = "Opciones de ${project.name}")
+                          }
+                          DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                              DropdownMenuItem(text = { Text("Información") }, onClick = { choose(onInfo) })
+                              DropdownMenuItem(text = { Text("Renombrar") }, onClick = { choose(onRename) })
+                              DropdownMenuItem(text = { Text("Duplicar") }, onClick = { choose(onDuplicate) })
+                              DropdownMenuItem(text = { Text("Eliminar") }, onClick = { choose(onDelete) })
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun RenameDialog(initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+              var name by rememberSaveable { mutableStateOf(initial) }
+              AlertDialog(
+                  onDismissRequest = onDismiss,
+                  title = { Text("Renombrar proyecto") },
+                  text = { OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true) },
+                  confirmButton = {
+                      TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text("Guardar") }
+                  },
+                  dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+              )
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery'
+          cat > 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery/GalleryViewModel.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.gallery
+
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.viewModelScope
+          import androidx.lifecycle.viewmodel.initializer
+          import androidx.lifecycle.viewmodel.viewModelFactory
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.model.ProjectManager
+          import com.carlink.studio.core.model.ProjectRepository
+          import com.carlink.studio.core.model.ProjectResult
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.SharingStarted
+          import kotlinx.coroutines.flow.StateFlow
+          import kotlinx.coroutines.flow.asStateFlow
+          import kotlinx.coroutines.flow.map
+          import kotlinx.coroutines.flow.stateIn
+          import kotlinx.coroutines.launch
+
+          class GalleryViewModel(
+              repository: ProjectRepository,
+              private val manager: ProjectManager,
+          ) : ViewModel() {
+              /** null mientras se carga la primera consulta. */
+              val projects: StateFlow<List<Project>?> = repository.observeProjects()
+                  .map<List<Project>, List<Project>?> { it }
+                  .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+              private val _error = MutableStateFlow<String?>(null)
+              val error = _error.asStateFlow()
+
+              fun rename(id: String, name: String) = execute { manager.rename(id, name) }
+
+              fun duplicate(id: String) = execute { manager.duplicate(id) }
+
+              fun delete(id: String) {
+                  viewModelScope.launch { manager.delete(id) }
+              }
+
+              fun dismissError() {
+                  _error.value = null
+              }
+
+              private fun execute(action: suspend () -> ProjectResult) {
+                  viewModelScope.launch {
+                      val result = action()
+                      if (result is ProjectResult.Failure) _error.value = result.error.message
+                  }
+              }
+
+              companion object {
+                  fun factory(repository: ProjectRepository, manager: ProjectManager) = viewModelFactory {
+                      initializer { GalleryViewModel(repository, manager) }
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery'
+          cat > 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery/ProjectDetail.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.gallery
+
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.automirrored.filled.ArrowBack
+          import androidx.compose.material3.Icon
+          import androidx.compose.material3.IconButton
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import androidx.lifecycle.viewModelScope
+          import androidx.lifecycle.viewmodel.initializer
+          import androidx.lifecycle.viewmodel.viewModelFactory
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.model.ProjectRepository
+          import com.carlink.studio.core.ui.describe
+          import java.text.DateFormat
+          import java.util.Date
+          import kotlinx.coroutines.flow.SharingStarted
+          import kotlinx.coroutines.flow.map
+          import kotlinx.coroutines.flow.stateIn
+
+          sealed interface DetailState {
+              data object Loading : DetailState
+              data object Missing : DetailState
+              data class Loaded(val project: Project) : DetailState
+          }
+
+          class ProjectDetailViewModel(repository: ProjectRepository, id: String) : ViewModel() {
+              val state = repository.observeProject(id)
+                  .map { if (it == null) DetailState.Missing else DetailState.Loaded(it) }
+                  .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailState.Loading)
+
+              companion object {
+                  fun factory(repository: ProjectRepository, id: String) = viewModelFactory {
+                      initializer { ProjectDetailViewModel(repository, id) }
+                  }
+              }
+          }
+
+          /** Ficha de metadatos del proyecto. */
+          @Composable
+          fun ProjectDetailScreen(viewModel: ProjectDetailViewModel, onBack: () -> Unit) {
+              val state by viewModel.state.collectAsStateWithLifecycle()
+              Column(
+                  Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                  IconButton(onClick = onBack) {
+                      Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                  }
+                  when (val current = state) {
+                      DetailState.Loading -> Text("Cargando…")
+                      DetailState.Missing -> Text("El proyecto ya no existe.")
+                      is DetailState.Loaded -> {
+                          val project = current.project
+                          val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                          Text(project.name, style = MaterialTheme.typography.headlineMedium)
+                          Text(project.canvas.describe())
+                          Text("Creado: ${format.format(Date(project.createdAtMillis))}")
+                          Text("Modificado: ${format.format(Date(project.updatedAtMillis))}")
+                      }
+                  }
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear feature-settings
+        run: |
+          mkdir -p 'project/feature-settings'
+          cat > 'project/feature-settings/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio.feature.settings"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              buildFeatures { compose = true }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation(project(":core-model"))
+              implementation(project(":core-ui"))
+              implementation(libs.androidx.activity.compose)
+              implementation(libs.androidx.lifecycle.viewmodel.compose)
+              implementation(libs.androidx.lifecycle.runtime.compose)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-settings/src/main/kotlin/com/carlink/studio/feature/settings'
+          cat > 'project/feature-settings/src/main/kotlin/com/carlink/studio/feature/settings/Settings.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.settings
+
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.selection.selectable
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.FilterChip
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.RadioButton
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.semantics.Role
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import androidx.lifecycle.viewModelScope
+          import androidx.lifecycle.viewmodel.initializer
+          import androidx.lifecycle.viewmodel.viewModelFactory
+          import com.carlink.studio.core.model.PreferencesRepository
+          import com.carlink.studio.core.model.ThemeMode
+          import com.carlink.studio.core.model.UserPreferences
+          import kotlinx.coroutines.flow.SharingStarted
+          import kotlinx.coroutines.flow.stateIn
+          import kotlinx.coroutines.launch
+
+          class SettingsViewModel(private val repository: PreferencesRepository) : ViewModel() {
+              val state = repository.preferences
+                  .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferences())
+
+              fun setThemeMode(mode: ThemeMode) {
+                  viewModelScope.launch { repository.setThemeMode(mode) }
+              }
+
+              fun setDefaultDpi(dpi: Int) {
+                  viewModelScope.launch { repository.setDefaultDpi(dpi) }
+              }
+
+              companion object {
+                  fun factory(repository: PreferencesRepository) = viewModelFactory {
+                      initializer { SettingsViewModel(repository) }
+                  }
+              }
+          }
+
+          private val ThemeMode.label
+              get() = when (this) {
+                  ThemeMode.SYSTEM -> "Según el sistema"
+                  ThemeMode.LIGHT -> "Claro"
+                  ThemeMode.DARK -> "Oscuro"
+              }
+
+          private val DPI_OPTIONS = listOf(72, 150, 300, 600)
+
+          @Composable
+          fun SettingsScreen(viewModel: SettingsViewModel) {
+              val preferences by viewModel.state.collectAsStateWithLifecycle()
+              Column(
+                  Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                  Text("Ajustes", style = MaterialTheme.typography.headlineMedium)
+                  Text("Tema", style = MaterialTheme.typography.titleMedium)
+                  ThemeMode.entries.forEach { mode ->
+                      Row(
+                          Modifier.fillMaxWidth().selectable(
+                              selected = preferences.themeMode == mode,
+                              role = Role.RadioButton,
+                              onClick = { viewModel.setThemeMode(mode) },
+                          ).padding(vertical = 8.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(12.dp),
+                      ) {
+                          RadioButton(selected = preferences.themeMode == mode, onClick = null)
+                          Text(mode.label)
+                      }
+                  }
+                  Text("Resolución para proyectos nuevos", style = MaterialTheme.typography.titleMedium)
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      DPI_OPTIONS.forEach { dpi ->
+                          FilterChip(
+                              selected = preferences.defaultDpi == dpi,
+                              onClick = { viewModel.setDefaultDpi(dpi) },
+                              label = { Text("$dpi") },
+                          )
+                      }
+                  }
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear app
+        run: |
+          mkdir -p 'project/app'
+          cat > 'project/app/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.application)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.carlink.studio"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 2
+                  versionName = "0.2.0"
+              }
+
+              buildFeatures { compose = true }
+
+              // Clave de PRUEBA fija para poder instalar una compilación sobre la anterior.
+              // No sirve para publicar: la versión de lanzamiento necesitará una clave privada.
+              signingConfigs {
+                  getByName("debug") {
+                      storeFile = file("debug.keystore")
+                      storePassword = "android"
+                      keyAlias = "androiddebugkey"
+                      keyPassword = "android"
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation(project(":core-model"))
+              implementation(project(":core-ui"))
+              implementation(project(":core-database"))
+              implementation(project(":core-storage"))
+              implementation(project(":feature-home"))
+              implementation(project(":feature-gallery"))
+              implementation(project(":feature-settings"))
+              implementation(project(":feature-canvas"))
+              implementation(project(":core-rendering"))
+
+              implementation(libs.androidx.core.ktx)
+              implementation(libs.androidx.activity.compose)
+              implementation(libs.androidx.lifecycle.viewmodel.compose)
+              implementation(libs.androidx.lifecycle.runtime.compose)
+              implementation(libs.androidx.navigation.compose)
+              implementation(libs.compose.window.size)
+
+              testImplementation(libs.junit)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/app'
+          base64 -d > 'project/app/debug.keystore' <<'CARLINK_EOF'
+          MIIKZgIBAzCCChAGCSqGSIb3DQEHAaCCCgEEggn9MIIJ+TCCBcAGCSqGSIb3DQEHAaCCBbEEggWt
+          MIIFqTCCBaUGCyqGSIb3DQEMCgECoIIFQDCCBTwwZgYJKoZIhvcNAQUNMFkwOAYJKoZIhvcNAQUM
+          MCsEFCuJe84PB6HeKPPVshj2/iomTugGAgInEAIBIDAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQB
+          KgQQAIact0YC897ynlRaduQmJwSCBNBZAAYZkndofzpHrXS+G/T6pa1JUnZcQSg71fnMOQOQZwFn
+          f+qBkDgs3+tSxidhMaJGkH7qH+kJbwWsxaDN5gAw9yek9faezEZZ063Tl5dft1/ppoeFidfK6Q+Q
+          Vz57tHTKZljYuv4fu3XvjHU+znr/DAA9YcfO5ORqN0NqRcx3Onwq9ny5ujFbpu0nxJX5x8J38KdX
+          osgkRMF9VznqA7I1m9kfsNSvZg6MzVoXuuWvM5NqLNJoce+UiLg5QM7BJo9/gcnhF8SmSJCASJRj
+          QDwfqCoWKUgGXpwCng3iDV4h0kk7vg6+E+36NUQ1A3ZwxhPUXor/DsQsDVBcYmsYPZb+89sCFokR
+          zUeDk55ApY1a53B6ZLGYvGCKgHLjiuQUX01ZrWjXTeHjfTgq651YpJ1pTvfJBRv5Dbr4souBFCOh
+          A052msd0lsaKnxUFb2ZzN5KDkqvAImvl9S8hLk+y+r9q1+Sj3UsQ0ICRP8WwVrQjROi4hPB6oVx8
+          25cJvFPDwzr4CTLwHeU6uTaBkIIVqbScpgQvIcK2amEQiSjxWKEKQVB04Smz3kCcPdW0U52+94wA
+          Ta/mxI+g/dLjO1+MzzcYjB7nKyJJBKn8HWvN6QOKjMn0PKCMLWq9jXfXt9QXYyMHOCwtKxrUcN8D
+          teHT4G8rWXRgDOiJyW/oyD13KzAVYWhj3TOoFV4/qo7eBkO1U8xeL/s2HVWA5Vy+gJ+jqTQKNg+F
+          9owErA+O7hV9lVxvQm0Yk67158wANjMFDIMeWC/bdCVxbIXIyJ46K3ipSwYUU4A4VgyYubvxxVfd
+          HVavwzn8Yb6Gu8kWh/k6GrsTLcmNgePZ+rH2TxRtJk+s2YaqO/UJWYnmo7UuFg871HGfNZGNVNmz
+          ATxsIWvSTvA8BUd1+DNAPkU3TLmXLZ1r0KgnTaZ6pSjXZNvyjw/+BZgfuHFBwrjFcBC6uKC1fAiB
+          r7YWVlWVeClmnPaQUDSZvU3y12oD6rr891MGajkGncjP7y6z4eW6VhPktYn3BICXICXgPNJPnvgT
+          JU9sIkUYNuAfwK4pS/R5YKMk6+S0rT6jqCghqQyhuNdEYldFwUSn+mRVwju3T861sVrrHlV0an5l
+          bOudCKhb0RoJ4gdBa8twwdMR4VmRYVRXy9nH49FgKwHB0lPnL3O75Jd5dio7ca2WqCvanP+YnbRU
+          TYHPxbXjOQ2Ulq0i6Bb3RMD6G+q50mZIiiWbCeKwW6x/KMdpx64HUblG0dddf8Ff6idAcrhdcR+3
+          wdpDSV/dkbujIPHy8NheWb5VPHzZ9MdsQTGtF4C7+PqyJ4p0EPiOJjgCJzbWiyFPdV8win13bYNA
+          NkoKgwrYnXVMXo4z+DwDhSFm05hsM6Y8eAvXk3HbWaZ+UklTXRNgAhOdJzRDQ1m5WTFoGbV7Dlc3
+          h7EkbjNKQ24hIvQS0QM4TzYgg7R+umgWkQQASDI/Mnu8v1qXky1k/EXF78itobRCOw2gdoP2hoX6
+          XAu7OeXABsDPK+BMvW+ab8winBks/vWg8sxXp54He6F0FhO3cmmgWPj4LZLMjYKEn1CFp6TZxPPG
+          CRg2VxUndVlNpKwJBpnotmrCta5wyMya7bgru4QEFQ6IQcnAuhJWi+4dew84bDZkHRJEP2MLFkOz
+          JTFSMC0GCSqGSIb3DQEJFDEgHh4AYQBuAGQAcgBvAGkAZABkAGUAYgB1AGcAawBlAHkwIQYJKoZI
+          hvcNAQkVMRQEElRpbWUgMTc5NjQ0MzQ1ODE5MTCCBDEGCSqGSIb3DQEHBqCCBCIwggQeAgEAMIIE
+          FwYJKoZIhvcNAQcBMGYGCSqGSIb3DQEFDTBZMDgGCSqGSIb3DQEFDDArBBS4RbozdN1Kvb5Wxgl8
+          lNk3u93E3wICJxACASAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEEE4YRaEy3hwRvPO+Ervs
+          w5uAggOgjq4rRDe8GxYLgAel9J1g57NlwJQZy25YFnPHZ7ASgokPqb8EQEu+1xyT1dS5h9TRfOCc
+          v+VwHJL4mCDFJpTd3g3Prut2Dq5/seEAOqPtVJX+S8Tl7XvobapNYWyqWzcppXFyxXrMDBns1/hr
+          HjTLmdhRiTtZ2hUKWiLmQRUAT3B8QwuCgOiltD99MEcuzgpbXDAeUWkzHO8a0wctf5j0rP/b5egW
+          yrr9RAylBJVKyrWXBh2W4/ht2GMYX8CoX7dn/Mhv1V35pLmVEpOh1SQVGiOoRsDqBNleBDu/Xgy7
+          UOMJGVkbtK0wKOkzsac59LWMAT+OhRYKI5mh4Wjrj493ErtuunPFuo/TqY3iwSXXQDdr4EbGO1fM
+          5tUOYKVWkCCZUvKQTlLJFXf+/574vbdTK5UQRJESj1nnRnI+hXutnBSY+4LhBB9wajhtzGwmYmhN
+          AoHVA461hOXisaxQ7oR01TLQ40A+080mvVmvf2V1vOVrZuAh57fdUBdMhe1TvH8avh1g3mBneMtI
+          R5nTu/gLVDdT24JzbvxsNmG2/K0lxbtF0hF8Yb+OXASFN6GQIauDHApC1cjKQo/ZTllpgANtXAuD
+          QC5DEW5Tlfy4MY+WG/E5cAF2d+V1wbaEUcauDFs9OE7Eff0RTasdPU+p8bKVAqAO3bgNFG898Acq
+          ktDoJEceoXoDm7D833o43d21nFqHEy1E8teTaNw/yN5V+gbFoThoTZQFHZxSJs8YPfBtgLO+lvZe
+          zeZ0qC4WTlzGsEU2KKsIr+6RG7cfhM8CZ/URzCd7orbRNuoXg1Yr26Wta7N0X+X1s64Rmyou0Uh6
+          DvV6+sWCK6QngcoV7pmSmFentskW5KBPz9TqdkbkMpuj5RaO7d4oey0F2mOnjk1M+UifZg/Mics1
+          7EYAPAYbh9AU+r6T90MlTBzzImsvO7N2cooAW+3xSM5GWI71MwXUUMwREjwrdOibkZTI5kN0VA/s
+          mQjR5j85Gl7kTec+XH84OS0SjJ3xsTwXa6NCAqYXtB1bYY9XVf9W3ipwQ4C6XCGqTnChHdzCHHaf
+          Rd8s2h5InT37pf204n0E6HWnKN3jQWd8Q7mOrmg15lnygSt/wHkjdFGgCl2Mlfdag6acojg3iRJU
+          Wa+WJiBQkGYGn5haRhdGjrFZx+4NNK+frixd65u0stG8b5I551UAALnbv6a/SPDB/F5c5Bm5VeyO
+          HBXAFNilurXEuEY+Puzc+fZyRGkurDBNMDEwDQYJYIZIAWUDBAIBBQAEIIVF5zHrVChSQvd0KkW2
+          dRzkbWnDWqNM5EwhzY0oB3eeBBR8uADPmL2alO4D+aRieB2USq3L+gICJxA=
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main'
+          cat > 'project/app/src/main/AndroidManifest.xml' <<'CARLINK_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <application
+                  android:name=".CarlinkApplication"
+                  android:allowBackup="true"
+                  android:largeHeap="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.Carlink">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/kotlin/com/carlink/studio'
+          cat > 'project/app/src/main/kotlin/com/carlink/studio/CarlinkApplication.kt' <<'CARLINK_EOF'
+          package com.carlink.studio
+
+          import android.app.Application
+          import com.carlink.studio.core.database.createProjectRepository
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.rendering.DrawingSession
+          import com.carlink.studio.core.storage.FileDrawingStorage
+          import com.carlink.studio.core.storage.FileTextStorage
+          import java.io.File
+          import kotlinx.coroutines.CoroutineScope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.SupervisorJob
+          import kotlinx.coroutines.launch
+          import com.carlink.studio.core.model.ProjectManager
+          import com.carlink.studio.core.storage.createPreferencesRepository
+          import java.util.UUID
+
+          /** Contenedor manual de dependencias, con una instancia por proceso. */
+          class AppContainer(application: Application) {
+              val projects by lazy { createProjectRepository(application) }
+              val preferences by lazy { createPreferencesRepository(application) }
+              val drawings by lazy { FileDrawingStorage(File(application.filesDir, "drawings")) }
+              val brushes by lazy { FileTextStorage(File(application.filesDir, "brushes.txt")) }
+              val projectManager by lazy {
+                  ProjectManager(projects, drawings, { UUID.randomUUID().toString() }, System::currentTimeMillis)
+              }
+              private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+              fun openDrawing(project: Project) = DrawingSession(
+                  project.canvas.widthPx,
+                  project.canvas.heightPx,
+                  drawings.drawingFile(project.id),
+                  drawings.thumbnailFile(project.id),
+                  drawings.executor,
+                  onSaved = { scope.launch { projectManager.touch(project.id) } },
+              )
+          }
+
+          class CarlinkApplication : Application() {
+              val container by lazy { AppContainer(this) }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/kotlin/com/carlink/studio'
+          cat > 'project/app/src/main/kotlin/com/carlink/studio/MainActivity.kt' <<'CARLINK_EOF'
+          package com.carlink.studio
+
+          import android.graphics.Color
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.SystemBarStyle
+          import androidx.activity.compose.setContent
+          import androidx.activity.enableEdgeToEdge
+          import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+          import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+          import androidx.compose.runtime.DisposableEffect
+          import androidx.compose.runtime.getValue
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import com.carlink.studio.core.ui.CarlinkTheme
+          import com.carlink.studio.core.ui.isDarkTheme
+          import com.carlink.studio.navigation.CarlinkApp
+
+          class MainActivity : ComponentActivity() {
+              @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val container = (application as CarlinkApplication).container
+                  setContent {
+                      val preferences by container.preferences.preferences
+                          .collectAsStateWithLifecycle(initialValue = null)
+                      // Espera a leer las preferencias para no mostrar un tema equivocado.
+                      val current = preferences ?: return@setContent
+                      val dark = isDarkTheme(current.themeMode)
+                      DisposableEffect(dark) {
+                          val style = if (dark) {
+                              SystemBarStyle.dark(Color.TRANSPARENT)
+                          } else {
+                              SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                          }
+                          enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                          onDispose {}
+                      }
+                      CarlinkTheme(dark) {
+                          CarlinkApp(container, calculateWindowSizeClass(this).widthSizeClass)
+                      }
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/kotlin/com/carlink/studio/navigation'
+          cat > 'project/app/src/main/kotlin/com/carlink/studio/navigation/AdaptiveLayout.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.navigation
+
+          import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+
+          /** Barra inferior en anchos compactos (teléfono); barra lateral en el resto. */
+          internal fun usesNavigationRail(widthClass: WindowWidthSizeClass): Boolean =
+              widthClass != WindowWidthSizeClass.Compact
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/kotlin/com/carlink/studio/navigation'
+          cat > 'project/app/src/main/kotlin/com/carlink/studio/navigation/CarlinkApp.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.navigation
+
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.consumeWindowInsets
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.automirrored.filled.List
+          import androidx.compose.material.icons.filled.Home
+          import androidx.compose.material.icons.filled.Settings
+          import androidx.compose.material3.Icon
+          import androidx.compose.material3.NavigationBar
+          import androidx.compose.material3.NavigationBarItem
+          import androidx.compose.material3.NavigationRail
+          import androidx.compose.material3.NavigationRailItem
+          import androidx.compose.material3.Scaffold
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.vector.ImageVector
+          import androidx.lifecycle.viewmodel.compose.viewModel
+          import androidx.navigation.NavHostController
+          import androidx.navigation.compose.NavHost
+          import androidx.navigation.compose.composable
+          import androidx.navigation.compose.currentBackStackEntryAsState
+          import androidx.navigation.compose.rememberNavController
+          import com.carlink.studio.AppContainer
+          import com.carlink.studio.feature.canvas.CanvasScreen
+          import com.carlink.studio.feature.canvas.CanvasViewModel
+          import com.carlink.studio.feature.gallery.GalleryScreen
+          import com.carlink.studio.feature.gallery.GalleryViewModel
+          import com.carlink.studio.feature.gallery.ProjectDetailScreen
+          import com.carlink.studio.feature.gallery.ProjectDetailViewModel
+          import com.carlink.studio.feature.home.HomeScreen
+          import com.carlink.studio.feature.home.HomeViewModel
+          import com.carlink.studio.feature.settings.SettingsScreen
+          import com.carlink.studio.feature.settings.SettingsViewModel
+
+          private enum class Destination(val route: String, val label: String, val icon: ImageVector) {
+              HOME("home", "Inicio", Icons.Filled.Home),
+              GALLERY("gallery", "Galería", Icons.AutoMirrored.Filled.List),
+              SETTINGS("settings", "Ajustes", Icons.Filled.Settings),
+          }
+
+          private const val PROJECT_ROUTE = "project/{id}"
+          private const val CANVAS_ROUTE = "canvas/{id}"
+
+          private fun NavHostController.openTopLevel(destination: Destination) {
+              navigate(destination.route) {
+                  popUpTo(graph.startDestinationId) { saveState = true }
+                  launchSingleTop = true
+                  restoreState = true
+              }
+          }
+
+          @Composable
+          fun CarlinkApp(container: AppContainer, widthClass: WindowWidthSizeClass) {
+              val navController = rememberNavController()
+              val entry by navController.currentBackStackEntryAsState()
+              val route = entry?.destination?.route
+              // El lienzo ocupa toda la pantalla.
+              val showNavigation = route != CANVAS_ROUTE
+              val useRail = showNavigation && usesNavigationRail(widthClass)
+              val useBar = showNavigation && !usesNavigationRail(widthClass)
+
+              Scaffold(
+                  bottomBar = {
+                      if (useBar) {
+                          NavigationBar {
+                              Destination.entries.forEach { item ->
+                                  NavigationBarItem(
+                                      selected = route == item.route,
+                                      onClick = { navController.openTopLevel(item) },
+                                      icon = { Icon(item.icon, contentDescription = null) },
+                                      label = { Text(item.label) },
+                                  )
+                              }
+                          }
+                      }
+                  },
+              ) { padding ->
+                  Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                      if (useRail) {
+                          NavigationRail {
+                              Destination.entries.forEach { item ->
+                                  NavigationRailItem(
+                                      selected = route == item.route,
+                                      onClick = { navController.openTopLevel(item) },
+                                      icon = { Icon(item.icon, contentDescription = null) },
+                                      label = { Text(item.label) },
+                                  )
+                              }
+                          }
+                      }
+                      Box(Modifier.weight(1f)) {
+                          CarlinkNavHost(container, navController)
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun CarlinkNavHost(container: AppContainer, navController: NavHostController) {
+              val openProject: (String) -> Unit = { id -> navController.navigate("canvas/$id") { launchSingleTop = true } }
+              val thumbnail = container.drawings::thumbnailFile
+              NavHost(navController, startDestination = Destination.HOME.route) {
+                  composable(Destination.HOME.route) {
+                      HomeScreen(
+                          viewModel(factory = HomeViewModel.factory(container.projects, container.preferences, container.projectManager)),
+                          thumbnail,
+                          openProject,
+                      )
+                  }
+                  composable(Destination.GALLERY.route) {
+                      GalleryScreen(
+                          viewModel(factory = GalleryViewModel.factory(container.projects, container.projectManager)),
+                          thumbnail,
+                          openProject,
+                          onShowInfo = { id -> navController.navigate("project/$id") },
+                      )
+                  }
+                  composable(Destination.SETTINGS.route) {
+                      SettingsScreen(viewModel(factory = SettingsViewModel.factory(container.preferences)))
+                  }
+                  composable(CANVAS_ROUTE) { backStack ->
+                      val id = requireNotNull(backStack.arguments?.getString("id"))
+                      CanvasScreen(
+                          viewModel(
+                              factory = CanvasViewModel.factory(
+                                  id, container.projects, container.preferences, container.brushes, container::openDrawing,
+                              ),
+                          ),
+                          onBack = { navController.popBackStack() },
+                      )
+                  }
+                  composable(PROJECT_ROUTE) { backStack ->
+                      val id = requireNotNull(backStack.arguments?.getString("id"))
+                      ProjectDetailScreen(
+                          viewModel(factory = ProjectDetailViewModel.factory(container.projects, id)),
+                          onBack = { navController.popBackStack() },
+                      )
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/res/drawable'
+          cat > 'project/app/src/main/res/drawable/ic_launcher_foreground.xml' <<'CARLINK_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path
+                  android:pathData="M32,72 C40,40 54,34 56,52 C58,70 68,68 78,36"
+                  android:strokeColor="#FFB454" android:strokeWidth="8"
+                  android:strokeLineCap="round" android:fillColor="#00000000" />
+          </vector>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/res/mipmap-anydpi-v26'
+          cat > 'project/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' <<'CARLINK_EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+              <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/res/values'
+          cat > 'project/app/src/main/res/values/colors.xml' <<'CARLINK_EOF'
+          <resources>
+              <color name="window_background">#121316</color>
+              <color name="ic_launcher_background">#17181C</color>
+          </resources>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/res/values'
+          cat > 'project/app/src/main/res/values/strings.xml' <<'CARLINK_EOF'
+          <resources>
+              <string name="app_name">Carl-ink Studio</string>
+          </resources>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/res/values'
+          cat > 'project/app/src/main/res/values/themes.xml' <<'CARLINK_EOF'
+          <resources>
+              <style name="Theme.Carlink" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@color/window_background</item>
+              </style>
+          </resources>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/test/kotlin/com/carlink/studio/navigation'
+          cat > 'project/app/src/test/kotlin/com/carlink/studio/navigation/AdaptiveLayoutTest.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.navigation
+
+          import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+          import org.junit.Assert.assertFalse
+          import org.junit.Assert.assertTrue
+          import org.junit.Test
+
+          class AdaptiveLayoutTest {
+              @Test fun phonesUseBottomBarAndWiderScreensUseRail() {
+                  assertFalse(usesNavigationRail(WindowWidthSizeClass.Compact))
+                  assertTrue(usesNavigationRail(WindowWidthSizeClass.Medium))
+                  assertTrue(usesNavigationRail(WindowWidthSizeClass.Expanded))
+              }
+          }
+          CARLINK_EOF
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Compilar APK de prueba
+        working-directory: project
+        run: gradle :app:assembleDebug --stacktrace 2>&1 | tee ../build.log
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: carlink-studio-apk
+          path: project/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Pruebas
+        working-directory: project
+        run: gradle test --continue --stacktrace 2>&1 | tee ../test.log
+
+      - name: Lint
+        working-directory: project
+        run: gradle :app:lintDebug --stacktrace 2>&1 | tee ../lint.log
+
+      - name: Resumen de errores
+        if: failure()
+        run: |
+          {
+            echo '## Errores de la compilación'
+            echo '```'
+            cat build.log test.log lint.log 2>/dev/null \
+              | grep -E -A4 '^e: |error:|FAILED|What went wrong' | head -n 150 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar código fuente y registros
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: carlink-studio-codigo-y-registros
+          include-hidden-files: true
+          path: |
+            project
+            *.log
+            !project/**/build/**
+            !project/.gradle/**
