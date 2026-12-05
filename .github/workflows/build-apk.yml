@@ -1,0 +1,2007 @@
+# Carl-ink Studio - Fase 1
+# Guarda este archivo como .github/workflows/build-apk.yml
+# Crea el proyecto completo, compila el APK de prueba y ejecuta pruebas y lint.
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Crear configuración de Gradle
+        run: |
+          mkdir -p 'project'
+          cat > 'project/.gitignore' <<'CARLINK_EOF'
+          .gradle/
+          build/
+          local.properties
+          .idea/
+          *.iml
+          .kotlin/
+          *.jks
+          *.keystore
+          CARLINK_EOF
+          mkdir -p 'project'
+          cat > 'project/README.md' <<'CARLINK_EOF'
+          # Carl-ink Studio
+
+          Suite de dibujo para Android nativo (Kotlin + Jetpack Compose). Offline y sin IA.
+
+          **Estado: Fase 1 (fundación), pendiente de verificar con un build de Android.**
+          Todavía no se puede dibujar: el motor raster es la Fase 2.
+
+          ## Compilar
+
+          - GitHub: el flujo `.github/workflows/build-apk.yml` crea este proyecto, genera el APK y
+            ejecuta pruebas y lint.
+          - Local (JDK 17, Gradle 8.11.1 y Android SDK 35): `gradle :app:assembleDebug test`
+          CARLINK_EOF
+          mkdir -p 'project'
+          cat > 'project/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.application) apply false
+              alias(libs.plugins.android.library) apply false
+              alias(libs.plugins.kotlin.android) apply false
+              alias(libs.plugins.kotlin.jvm) apply false
+              alias(libs.plugins.kotlin.compose) apply false
+              alias(libs.plugins.ksp) apply false
+          }
+          CARLINK_EOF
+          mkdir -p 'project'
+          cat > 'project/gradle.properties' <<'CARLINK_EOF'
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          org.gradle.parallel=true
+          org.gradle.caching=true
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          kotlin.code.style=official
+          CARLINK_EOF
+          mkdir -p 'project/gradle'
+          cat > 'project/gradle/libs.versions.toml' <<'CARLINK_EOF'
+          [versions]
+          agp = "8.7.3"
+          kotlin = "2.0.21"
+          ksp = "2.0.21-1.0.28"
+          composeBom = "2024.12.01"
+          coreKtx = "1.15.0"
+          activity = "1.9.3"
+          lifecycle = "2.8.7"
+          navigation = "2.8.5"
+          room = "2.6.1"
+          datastore = "1.1.1"
+          coroutines = "1.9.0"
+          junit = "4.13.2"
+          robolectric = "4.14.1"
+          androidxTestCore = "1.6.1"
+
+          [libraries]
+          androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+          androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+          androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+          androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+          androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
+          compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+          compose-ui = { module = "androidx.compose.ui:ui" }
+          compose-foundation = { module = "androidx.compose.foundation:foundation" }
+          compose-material3 = { module = "androidx.compose.material3:material3" }
+          compose-window-size = { module = "androidx.compose.material3:material3-window-size-class" }
+          compose-icons = { module = "androidx.compose.material:material-icons-core" }
+          room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+          room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
+          room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+          datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
+          coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+          junit = { module = "junit:junit", version.ref = "junit" }
+          robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+          androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
+
+          [plugins]
+          android-application = { id = "com.android.application", version.ref = "agp" }
+          android-library = { id = "com.android.library", version.ref = "agp" }
+          kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+          kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+          kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+          ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+          CARLINK_EOF
+          mkdir -p 'project'
+          cat > 'project/settings.gradle.kts' <<'CARLINK_EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "carlink-studio"
+
+          include(":app")
+          include(":core-model", ":core-ui", ":core-database", ":core-storage")
+          include(":feature-home", ":feature-gallery", ":feature-settings")
+          CARLINK_EOF
+
+      - name: Crear core-model
+        run: |
+          mkdir -p 'project/core-model'
+          cat > 'project/core-model/build.gradle.kts' <<'CARLINK_EOF'
+          import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+          plugins {
+              alias(libs.plugins.kotlin.jvm)
+          }
+
+          java {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+          }
+
+          kotlin {
+              compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+          }
+
+          dependencies {
+              api(libs.coroutines.core)
+              testImplementation(libs.junit)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-model/src/main/kotlin/com/carlink/studio/core/model'
+          cat > 'project/core-model/src/main/kotlin/com/carlink/studio/core/model/CanvasSpec.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.model
+
+          /** Dimensiones y resolución de un lienzo. */
+          data class CanvasSpec(val widthPx: Int, val heightPx: Int, val dpi: Int) {
+
+              /** Bytes que ocuparía una sola capa raster ARGB_8888 completa. */
+              val bytesPerRasterLayer: Long get() = widthPx.toLong() * heightPx.toLong() * 4L
+
+              companion object {
+                  const val MIN_SIDE_PX = 1
+                  const val MAX_SIDE_PX = 8192
+                  const val MIN_DPI = 36
+                  const val MAX_DPI = 1200
+              }
+          }
+
+          /** Tamaños predefinidos disponibles al crear un proyecto. */
+          enum class CanvasPreset(val label: String, val spec: CanvasSpec) {
+              SQUARE("Cuadrado", CanvasSpec(2048, 2048, 300)),
+              FULL_HD("Full HD", CanvasSpec(1920, 1080, 72)),
+              A4("A4", CanvasSpec(2480, 3508, 300)),
+              VERTICAL("Vertical 9:16", CanvasSpec(1080, 1920, 72)),
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-model/src/main/kotlin/com/carlink/studio/core/model'
+          cat > 'project/core-model/src/main/kotlin/com/carlink/studio/core/model/Project.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.model
+
+          /** Metadatos de un proyecto. El contenido gráfico no forma parte de este modelo. */
+          data class Project(
+              val id: String,
+              val name: String,
+              val canvas: CanvasSpec,
+              val createdAtMillis: Long,
+              val updatedAtMillis: Long,
+          )
+          CARLINK_EOF
+          mkdir -p 'project/core-model/src/main/kotlin/com/carlink/studio/core/model'
+          cat > 'project/core-model/src/main/kotlin/com/carlink/studio/core/model/ProjectManager.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.model
+
+          sealed interface ProjectResult {
+              data class Success(val project: Project) : ProjectResult
+              data class Failure(val error: ProjectError) : ProjectResult
+          }
+
+          /** Casos de uso sobre proyectos. No depende de Android. */
+          class ProjectManager(
+              private val repository: ProjectRepository,
+              private val newId: () -> String,
+              private val now: () -> Long,
+          ) {
+              suspend fun create(name: String, canvas: CanvasSpec): ProjectResult {
+                  val error = ProjectValidator.validateName(name) ?: ProjectValidator.validateCanvas(canvas)
+                  if (error != null) return ProjectResult.Failure(error)
+                  val timestamp = now()
+                  val project = Project(newId(), name.trim(), canvas, timestamp, timestamp)
+                  repository.insert(project)
+                  return ProjectResult.Success(project)
+              }
+
+              suspend fun rename(id: String, newName: String): ProjectResult {
+                  ProjectValidator.validateName(newName)?.let { return ProjectResult.Failure(it) }
+                  val current = repository.find(id) ?: return ProjectResult.Failure(ProjectError.NOT_FOUND)
+                  val renamed = current.copy(name = newName.trim(), updatedAtMillis = now())
+                  repository.update(renamed)
+                  return ProjectResult.Success(renamed)
+              }
+
+              suspend fun duplicate(id: String): ProjectResult {
+                  val source = repository.find(id) ?: return ProjectResult.Failure(ProjectError.NOT_FOUND)
+                  val timestamp = now()
+                  val copy = source.copy(
+                      id = newId(),
+                      name = copyName(source.name, repository.allNames().toSet()),
+                      createdAtMillis = timestamp,
+                      updatedAtMillis = timestamp,
+                  )
+                  repository.insert(copy)
+                  return ProjectResult.Success(copy)
+              }
+
+              suspend fun delete(id: String) = repository.delete(id)
+
+              private fun copyName(original: String, taken: Set<String>): String {
+                  var number = 1
+                  while (true) {
+                      val suffix = if (number == 1) " (copia)" else " (copia $number)"
+                      val base = original.take(ProjectValidator.MAX_NAME_LENGTH - suffix.length).trimEnd()
+                      val candidate = base + suffix
+                      if (candidate !in taken) return candidate
+                      number++
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-model/src/main/kotlin/com/carlink/studio/core/model'
+          cat > 'project/core-model/src/main/kotlin/com/carlink/studio/core/model/ProjectValidator.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.model
+
+          enum class ProjectError(val message: String) {
+              BLANK_NAME("Escribe un nombre"),
+              NAME_TOO_LONG("El nombre admite como máximo ${ProjectValidator.MAX_NAME_LENGTH} caracteres"),
+              INVALID_WIDTH("El ancho debe estar entre ${CanvasSpec.MIN_SIDE_PX} y ${CanvasSpec.MAX_SIDE_PX} px"),
+              INVALID_HEIGHT("El alto debe estar entre ${CanvasSpec.MIN_SIDE_PX} y ${CanvasSpec.MAX_SIDE_PX} px"),
+              INVALID_DPI("La resolución debe estar entre ${CanvasSpec.MIN_DPI} y ${CanvasSpec.MAX_DPI} ppp"),
+              NOT_FOUND("El proyecto ya no existe"),
+          }
+
+          object ProjectValidator {
+              const val MAX_NAME_LENGTH = 80
+
+              fun validateName(name: String): ProjectError? = when {
+                  name.isBlank() -> ProjectError.BLANK_NAME
+                  name.trim().length > MAX_NAME_LENGTH -> ProjectError.NAME_TOO_LONG
+                  else -> null
+              }
+
+              fun validateCanvas(spec: CanvasSpec): ProjectError? {
+                  val sides = CanvasSpec.MIN_SIDE_PX..CanvasSpec.MAX_SIDE_PX
+                  return when {
+                      spec.widthPx !in sides -> ProjectError.INVALID_WIDTH
+                      spec.heightPx !in sides -> ProjectError.INVALID_HEIGHT
+                      spec.dpi !in CanvasSpec.MIN_DPI..CanvasSpec.MAX_DPI -> ProjectError.INVALID_DPI
+                      else -> null
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-model/src/main/kotlin/com/carlink/studio/core/model'
+          cat > 'project/core-model/src/main/kotlin/com/carlink/studio/core/model/Repositories.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.model
+
+          import kotlinx.coroutines.flow.Flow
+
+          /** Puerto de persistencia de metadatos de proyectos. */
+          interface ProjectRepository {
+              /** Proyectos ordenados del modificado más recientemente al más antiguo. */
+              fun observeProjects(): Flow<List<Project>>
+              fun observeProject(id: String): Flow<Project?>
+              suspend fun find(id: String): Project?
+              suspend fun allNames(): List<String>
+              suspend fun insert(project: Project)
+              suspend fun update(project: Project)
+              suspend fun delete(id: String)
+          }
+
+          /** Puerto de persistencia de preferencias. */
+          interface PreferencesRepository {
+              val preferences: Flow<UserPreferences>
+              suspend fun setThemeMode(mode: ThemeMode)
+              suspend fun setDefaultDpi(dpi: Int)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-model/src/main/kotlin/com/carlink/studio/core/model'
+          cat > 'project/core-model/src/main/kotlin/com/carlink/studio/core/model/UserPreferences.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.model
+
+          enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+          data class UserPreferences(
+              val themeMode: ThemeMode = ThemeMode.DARK,
+              val defaultDpi: Int = 300,
+          )
+          CARLINK_EOF
+          mkdir -p 'project/core-model/src/test/kotlin/com/carlink/studio/core/model'
+          cat > 'project/core-model/src/test/kotlin/com/carlink/studio/core/model/ProjectManagerTest.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.model
+
+          import kotlinx.coroutines.flow.Flow
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.map
+          import kotlinx.coroutines.runBlocking
+          import org.junit.Assert.assertEquals
+          import org.junit.Assert.assertNotEquals
+          import org.junit.Assert.assertNull
+          import org.junit.Assert.assertTrue
+          import org.junit.Test
+
+          private class InMemoryProjectRepository : ProjectRepository {
+              private val state = MutableStateFlow<Map<String, Project>>(emptyMap())
+              val size get() = state.value.size
+              override fun observeProjects(): Flow<List<Project>> =
+                  state.map { all -> all.values.sortedByDescending { it.updatedAtMillis } }
+              override fun observeProject(id: String): Flow<Project?> = state.map { it[id] }
+              override suspend fun find(id: String) = state.value[id]
+              override suspend fun allNames() = state.value.values.map { it.name }
+              override suspend fun insert(project: Project) { state.value += project.id to project }
+              override suspend fun update(project: Project) { state.value += project.id to project }
+              override suspend fun delete(id: String) { state.value -= id }
+          }
+
+          class ProjectManagerTest {
+              private val repository = InMemoryProjectRepository()
+              private var nextId = 0
+              private var clock = 1_000L
+              private val manager = ProjectManager(repository, { "id-${++nextId}" }, { clock++ })
+              private val canvas = CanvasSpec(100, 200, 300)
+
+              private suspend fun create(name: String) =
+                  (manager.create(name, canvas) as ProjectResult.Success).project
+
+              @Test fun createStoresTrimmedName() = runBlocking {
+                  val project = create("  Boceto  ")
+                  assertEquals("Boceto", project.name)
+                  assertEquals(project, repository.find(project.id))
+              }
+
+              @Test fun invalidInputIsNotStored() = runBlocking {
+                  assertEquals(ProjectResult.Failure(ProjectError.BLANK_NAME), manager.create("  ", canvas))
+                  assertEquals(
+                      ProjectResult.Failure(ProjectError.INVALID_WIDTH),
+                      manager.create("a", canvas.copy(widthPx = 0)),
+                  )
+                  assertEquals(
+                      ProjectResult.Failure(ProjectError.INVALID_HEIGHT),
+                      manager.create("a", canvas.copy(heightPx = 8193)),
+                  )
+                  assertEquals(
+                      ProjectResult.Failure(ProjectError.INVALID_DPI),
+                      manager.create("a", canvas.copy(dpi = 10)),
+                  )
+                  assertEquals(0, repository.size)
+              }
+
+              @Test fun renameUpdatesNameAndTimestamp() = runBlocking {
+                  val project = create("Uno")
+                  val renamed = (manager.rename(project.id, "Dos") as ProjectResult.Success).project
+                  assertEquals("Dos", repository.find(project.id)?.name)
+                  assertTrue(renamed.updatedAtMillis > project.updatedAtMillis)
+              }
+
+              @Test fun duplicateNumbersCopies() = runBlocking {
+                  val project = create("Arte")
+                  val first = (manager.duplicate(project.id) as ProjectResult.Success).project
+                  val second = (manager.duplicate(project.id) as ProjectResult.Success).project
+                  assertEquals("Arte (copia)", first.name)
+                  assertEquals("Arte (copia 2)", second.name)
+                  assertNotEquals(project.id, first.id)
+                  assertEquals(project.canvas, first.canvas)
+              }
+
+              @Test fun duplicateRespectsNameLimit() = runBlocking {
+                  val project = create("x".repeat(ProjectValidator.MAX_NAME_LENGTH))
+                  val copy = (manager.duplicate(project.id) as ProjectResult.Success).project
+                  assertEquals(ProjectValidator.MAX_NAME_LENGTH, copy.name.length)
+                  assertTrue(copy.name.endsWith("(copia)"))
+              }
+
+              @Test fun deleteRemovesAndLaterRenameFails() = runBlocking {
+                  val project = create("Temporal")
+                  manager.delete(project.id)
+                  assertNull(repository.find(project.id))
+                  assertEquals(ProjectResult.Failure(ProjectError.NOT_FOUND), manager.rename(project.id, "x"))
+              }
+
+              @Test fun layerMemoryDoesNotOverflow() {
+                  assertEquals(268_435_456L, CanvasSpec(8192, 8192, 300).bytesPerRasterLayer)
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear core-database
+        run: |
+          mkdir -p 'project/core-database'
+          cat > 'project/core-database/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.ksp)
+          }
+
+          android {
+              namespace = "com.carlink.studio.core.database"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+              testOptions { unitTests.isIncludeAndroidResources = true }
+          }
+
+          ksp {
+              arg("room.schemaLocation", "$projectDir/schemas")
+          }
+
+          dependencies {
+              api(project(":core-model"))
+              implementation(libs.room.runtime)
+              implementation(libs.room.ktx)
+              ksp(libs.room.compiler)
+              testImplementation(libs.junit)
+              testImplementation(libs.robolectric)
+              testImplementation(libs.androidx.test.core)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-database/src/main/kotlin/com/carlink/studio/core/database'
+          cat > 'project/core-database/src/main/kotlin/com/carlink/studio/core/database/CarlinkDatabase.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.database
+
+          import androidx.room.Database
+          import androidx.room.RoomDatabase
+
+          @Database(entities = [ProjectEntity::class], version = 1, exportSchema = true)
+          internal abstract class CarlinkDatabase : RoomDatabase() {
+              abstract fun projectDao(): ProjectDao
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-database/src/main/kotlin/com/carlink/studio/core/database'
+          cat > 'project/core-database/src/main/kotlin/com/carlink/studio/core/database/ProjectDao.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.database
+
+          import androidx.room.Dao
+          import androidx.room.Insert
+          import androidx.room.Query
+          import androidx.room.Update
+          import kotlinx.coroutines.flow.Flow
+
+          @Dao
+          internal interface ProjectDao {
+              @Query("SELECT * FROM projects ORDER BY updatedAtMillis DESC")
+              fun observeAll(): Flow<List<ProjectEntity>>
+
+              @Query("SELECT * FROM projects WHERE id = :id")
+              fun observe(id: String): Flow<ProjectEntity?>
+
+              @Query("SELECT * FROM projects WHERE id = :id")
+              suspend fun find(id: String): ProjectEntity?
+
+              @Query("SELECT name FROM projects")
+              suspend fun names(): List<String>
+
+              @Insert
+              suspend fun insert(entity: ProjectEntity)
+
+              @Update
+              suspend fun update(entity: ProjectEntity)
+
+              @Query("DELETE FROM projects WHERE id = :id")
+              suspend fun delete(id: String)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-database/src/main/kotlin/com/carlink/studio/core/database'
+          cat > 'project/core-database/src/main/kotlin/com/carlink/studio/core/database/ProjectEntity.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.database
+
+          import androidx.room.Entity
+          import androidx.room.PrimaryKey
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.Project
+
+          @Entity(tableName = "projects")
+          internal data class ProjectEntity(
+              @PrimaryKey val id: String,
+              val name: String,
+              val widthPx: Int,
+              val heightPx: Int,
+              val dpi: Int,
+              val createdAtMillis: Long,
+              val updatedAtMillis: Long,
+          )
+
+          internal fun ProjectEntity.toModel() =
+              Project(id, name, CanvasSpec(widthPx, heightPx, dpi), createdAtMillis, updatedAtMillis)
+
+          internal fun Project.toEntity() = ProjectEntity(
+              id, name, canvas.widthPx, canvas.heightPx, canvas.dpi, createdAtMillis, updatedAtMillis,
+          )
+          CARLINK_EOF
+          mkdir -p 'project/core-database/src/main/kotlin/com/carlink/studio/core/database'
+          cat > 'project/core-database/src/main/kotlin/com/carlink/studio/core/database/RoomProjectRepository.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.database
+
+          import android.content.Context
+          import androidx.room.Room
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.model.ProjectRepository
+          import kotlinx.coroutines.flow.map
+
+          internal class RoomProjectRepository(private val dao: ProjectDao) : ProjectRepository {
+              override fun observeProjects() = dao.observeAll().map { list -> list.map { it.toModel() } }
+              override fun observeProject(id: String) = dao.observe(id).map { it?.toModel() }
+              override suspend fun find(id: String) = dao.find(id)?.toModel()
+              override suspend fun allNames() = dao.names()
+              override suspend fun insert(project: Project) = dao.insert(project.toEntity())
+              override suspend fun update(project: Project) = dao.update(project.toEntity())
+              override suspend fun delete(id: String) = dao.delete(id)
+          }
+
+          /** Punto de entrada del módulo. Debe llamarse una sola vez por proceso. */
+          fun createProjectRepository(context: Context): ProjectRepository {
+              val database = Room.databaseBuilder(
+                  context.applicationContext,
+                  CarlinkDatabase::class.java,
+                  "carlink.db",
+              ).build()
+              return RoomProjectRepository(database.projectDao())
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-database/src/test/kotlin/com/carlink/studio/core/database'
+          cat > 'project/core-database/src/test/kotlin/com/carlink/studio/core/database/RoomProjectRepositoryTest.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.database
+
+          import android.content.Context
+          import androidx.room.Room
+          import androidx.test.core.app.ApplicationProvider
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.Project
+          import kotlinx.coroutines.flow.first
+          import kotlinx.coroutines.runBlocking
+          import org.junit.After
+          import org.junit.Assert.assertEquals
+          import org.junit.Assert.assertNull
+          import org.junit.Test
+          import org.junit.runner.RunWith
+          import org.robolectric.RobolectricTestRunner
+          import org.robolectric.annotation.Config
+
+          @RunWith(RobolectricTestRunner::class)
+          @Config(sdk = [34])
+          class RoomProjectRepositoryTest {
+              private val context = ApplicationProvider.getApplicationContext<Context>()
+              private val dbName = "test.db"
+              private var database = open()
+              private val repository get() = RoomProjectRepository(database.projectDao())
+
+              private fun open() =
+                  Room.databaseBuilder(context, CarlinkDatabase::class.java, dbName).build()
+
+              private fun project(id: String, updated: Long) =
+                  Project(id, "P$id", CanvasSpec(10, 20, 72), 1L, updated)
+
+              @After fun tearDown() {
+                  database.close()
+                  context.deleteDatabase(dbName)
+              }
+
+              @Test fun projectsSurviveReopeningTheDatabase() = runBlocking {
+                  repository.insert(project("a", 1))
+                  database.close()
+                  database = open()
+                  assertEquals(project("a", 1), repository.find("a"))
+              }
+
+              @Test fun listIsSortedAndReflectsChanges() = runBlocking {
+                  repository.insert(project("a", 1))
+                  repository.insert(project("b", 2))
+                  assertEquals(listOf("b", "a"), repository.observeProjects().first().map { it.id })
+                  repository.update(project("a", 3))
+                  assertEquals(listOf("a", "b"), repository.observeProjects().first().map { it.id })
+                  repository.delete("a")
+                  assertNull(repository.find("a"))
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear core-storage
+        run: |
+          mkdir -p 'project/core-storage'
+          cat > 'project/core-storage/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+          }
+
+          android {
+              namespace = "com.carlink.studio.core.storage"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              api(project(":core-model"))
+              implementation(libs.datastore.preferences)
+              testImplementation(libs.junit)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-storage/src/main/kotlin/com/carlink/studio/core/storage'
+          cat > 'project/core-storage/src/main/kotlin/com/carlink/studio/core/storage/DataStorePreferencesRepository.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.storage
+
+          import android.content.Context
+          import androidx.datastore.core.DataStore
+          import androidx.datastore.preferences.core.Preferences
+          import androidx.datastore.preferences.core.edit
+          import androidx.datastore.preferences.core.emptyPreferences
+          import androidx.datastore.preferences.core.intPreferencesKey
+          import androidx.datastore.preferences.core.stringPreferencesKey
+          import androidx.datastore.preferences.preferencesDataStore
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.PreferencesRepository
+          import com.carlink.studio.core.model.ThemeMode
+          import com.carlink.studio.core.model.UserPreferences
+          import java.io.IOException
+          import kotlinx.coroutines.flow.Flow
+          import kotlinx.coroutines.flow.catch
+          import kotlinx.coroutines.flow.map
+
+          private val THEME = stringPreferencesKey("theme_mode")
+          private val DPI = intPreferencesKey("default_dpi")
+
+          internal class DataStorePreferencesRepository(
+              private val store: DataStore<Preferences>,
+          ) : PreferencesRepository {
+
+              override val preferences: Flow<UserPreferences> = store.data
+                  .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+                  .map { values ->
+                      val defaults = UserPreferences()
+                      UserPreferences(
+                          themeMode = ThemeMode.entries.firstOrNull { it.name == values[THEME] }
+                              ?: defaults.themeMode,
+                          defaultDpi = values[DPI] ?: defaults.defaultDpi,
+                      )
+                  }
+
+              override suspend fun setThemeMode(mode: ThemeMode) {
+                  store.edit { it[THEME] = mode.name }
+              }
+
+              override suspend fun setDefaultDpi(dpi: Int) {
+                  val safe = dpi.coerceIn(CanvasSpec.MIN_DPI, CanvasSpec.MAX_DPI)
+                  store.edit { it[DPI] = safe }
+              }
+          }
+
+          private val Context.userPreferences by preferencesDataStore(name = "user_preferences")
+
+          fun createPreferencesRepository(context: Context): PreferencesRepository =
+              DataStorePreferencesRepository(context.applicationContext.userPreferences)
+          CARLINK_EOF
+          mkdir -p 'project/core-storage/src/test/kotlin/com/carlink/studio/core/storage'
+          cat > 'project/core-storage/src/test/kotlin/com/carlink/studio/core/storage/DataStorePreferencesRepositoryTest.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.storage
+
+          import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+          import com.carlink.studio.core.model.ThemeMode
+          import com.carlink.studio.core.model.UserPreferences
+          import java.io.File
+          import kotlinx.coroutines.CoroutineScope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.Job
+          import kotlinx.coroutines.cancel
+          import kotlinx.coroutines.flow.first
+          import kotlinx.coroutines.runBlocking
+          import org.junit.After
+          import org.junit.Assert.assertEquals
+          import org.junit.Rule
+          import org.junit.Test
+          import org.junit.rules.TemporaryFolder
+
+          class DataStorePreferencesRepositoryTest {
+              @get:Rule val folder = TemporaryFolder()
+              private val scope = CoroutineScope(Dispatchers.IO + Job())
+              private val repository by lazy {
+                  val file = File(folder.root, "test.preferences_pb")
+                  DataStorePreferencesRepository(PreferenceDataStoreFactory.create(scope = scope) { file })
+              }
+
+              @After fun tearDown() = scope.cancel()
+
+              @Test fun defaultsThenPersistsChanges() = runBlocking {
+                  assertEquals(UserPreferences(), repository.preferences.first())
+                  repository.setThemeMode(ThemeMode.LIGHT)
+                  repository.setDefaultDpi(5000)
+                  assertEquals(UserPreferences(ThemeMode.LIGHT, 1200), repository.preferences.first())
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear core-ui
+        run: |
+          mkdir -p 'project/core-ui'
+          cat > 'project/core-ui/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio.core.ui"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              buildFeatures { compose = true }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              api(project(":core-model"))
+              api(platform(libs.compose.bom))
+              api(libs.compose.ui)
+              api(libs.compose.foundation)
+              api(libs.compose.material3)
+              api(libs.compose.icons)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-ui/src/main/kotlin/com/carlink/studio/core/ui'
+          cat > 'project/core-ui/src/main/kotlin/com/carlink/studio/core/ui/CarlinkTheme.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.ui
+
+          import androidx.compose.foundation.isSystemInDarkTheme
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.darkColorScheme
+          import androidx.compose.material3.lightColorScheme
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.graphics.Color
+          import com.carlink.studio.core.model.ThemeMode
+
+          private val Dark = darkColorScheme(
+              primary = Color(0xFFFFB454),
+              onPrimary = Color(0xFF2B1700),
+              primaryContainer = Color(0xFF5A3A0A),
+              onPrimaryContainer = Color(0xFFFFDDB0),
+              secondaryContainer = Color(0xFF33363D),
+              onSecondaryContainer = Color(0xFFE3E5EB),
+              background = Color(0xFF121316),
+              onBackground = Color(0xFFE6E6EA),
+              surface = Color(0xFF17181C),
+              onSurface = Color(0xFFE6E6EA),
+              surfaceVariant = Color(0xFF24262C),
+              onSurfaceVariant = Color(0xFFBFC2CA),
+          )
+
+          private val Light = lightColorScheme(
+              primary = Color(0xFF8A5100),
+              onPrimary = Color.White,
+              primaryContainer = Color(0xFFFFDDB0),
+              onPrimaryContainer = Color(0xFF2B1700),
+              background = Color(0xFFFAF9F7),
+              surface = Color(0xFFFAF9F7),
+          )
+
+          @Composable
+          fun isDarkTheme(mode: ThemeMode): Boolean = when (mode) {
+              ThemeMode.SYSTEM -> isSystemInDarkTheme()
+              ThemeMode.LIGHT -> false
+              ThemeMode.DARK -> true
+          }
+
+          @Composable
+          fun CarlinkTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
+              MaterialTheme(colorScheme = if (darkTheme) Dark else Light, content = content)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/core-ui/src/main/kotlin/com/carlink/studio/core/ui'
+          cat > 'project/core-ui/src/main/kotlin/com/carlink/studio/core/ui/Components.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.core.ui
+
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.material3.Card
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.text.style.TextAlign
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.dp
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.Project
+
+          fun CanvasSpec.describe(): String = "$widthPx × $heightPx px · $dpi ppp"
+
+          @Composable
+          fun ProjectSummary(project: Project, modifier: Modifier = Modifier) {
+              Column(modifier) {
+                  Text(
+                      project.name,
+                      style = MaterialTheme.typography.titleMedium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                      project.canvas.describe(),
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+              }
+          }
+
+          @Composable
+          fun ProjectCard(project: Project, onClick: () -> Unit, modifier: Modifier = Modifier) {
+              Card(modifier.fillMaxWidth().clickable(onClick = onClick)) {
+                  ProjectSummary(project, Modifier.padding(16.dp))
+              }
+          }
+
+          @Composable
+          fun EmptyState(message: String, modifier: Modifier = Modifier) {
+              Column(
+                  modifier.fillMaxWidth().padding(32.dp),
+                  verticalArrangement = Arrangement.Center,
+                  horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                  Text(
+                      message,
+                      textAlign = TextAlign.Center,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear feature-home
+        run: |
+          mkdir -p 'project/feature-home'
+          cat > 'project/feature-home/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio.feature.home"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              buildFeatures { compose = true }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation(project(":core-model"))
+              implementation(project(":core-ui"))
+              implementation(libs.androidx.activity.compose)
+              implementation(libs.androidx.lifecycle.viewmodel.compose)
+              implementation(libs.androidx.lifecycle.runtime.compose)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home'
+          cat > 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home/HomeScreen.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.home
+
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.PaddingValues
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.material3.Button
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.LaunchedEffect
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import com.carlink.studio.core.ui.EmptyState
+          import com.carlink.studio.core.ui.ProjectCard
+
+          @Composable
+          fun HomeScreen(viewModel: HomeViewModel, onOpenProject: (String) -> Unit) {
+              val state by viewModel.state.collectAsStateWithLifecycle()
+              var showForm by rememberSaveable { mutableStateOf(false) }
+
+              LaunchedEffect(state.createdId) {
+                  state.createdId?.let { id ->
+                      showForm = false
+                      viewModel.clearCreation()
+                      onOpenProject(id)
+                  }
+              }
+
+              LazyColumn(
+                  Modifier.fillMaxSize(),
+                  contentPadding = PaddingValues(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                  item { Text("Carl-ink Studio", style = MaterialTheme.typography.headlineMedium) }
+                  item {
+                      Button(onClick = { showForm = true }, modifier = Modifier.fillMaxWidth()) {
+                          Text("Nuevo proyecto")
+                      }
+                  }
+                  item { Text("Recientes", style = MaterialTheme.typography.titleLarge) }
+                  if (state.recent.isEmpty()) {
+                      item { EmptyState("Todavía no hay proyectos.") }
+                  } else {
+                      items(state.recent, key = { it.id }) { project ->
+                          ProjectCard(project, onClick = { onOpenProject(project.id) })
+                      }
+                  }
+              }
+
+              if (showForm) {
+                  NewProjectDialog(
+                      defaultDpi = state.defaultDpi,
+                      error = state.error,
+                      saving = state.saving,
+                      onCreate = viewModel::create,
+                      onDismiss = {
+                          showForm = false
+                          viewModel.clearCreation()
+                      },
+                  )
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home'
+          cat > 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home/HomeViewModel.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.home
+
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.viewModelScope
+          import androidx.lifecycle.viewmodel.initializer
+          import androidx.lifecycle.viewmodel.viewModelFactory
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.PreferencesRepository
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.model.ProjectError
+          import com.carlink.studio.core.model.ProjectManager
+          import com.carlink.studio.core.model.ProjectRepository
+          import com.carlink.studio.core.model.ProjectResult
+          import com.carlink.studio.core.model.UserPreferences
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.SharingStarted
+          import kotlinx.coroutines.flow.StateFlow
+          import kotlinx.coroutines.flow.combine
+          import kotlinx.coroutines.flow.stateIn
+          import kotlinx.coroutines.flow.update
+          import kotlinx.coroutines.launch
+
+          data class HomeState(
+              val recent: List<Project> = emptyList(),
+              val defaultDpi: Int = UserPreferences().defaultDpi,
+              val error: ProjectError? = null,
+              val saving: Boolean = false,
+              val createdId: String? = null,
+          )
+
+          private data class CreationState(
+              val error: ProjectError? = null,
+              val saving: Boolean = false,
+              val createdId: String? = null,
+          )
+
+          class HomeViewModel(
+              repository: ProjectRepository,
+              preferences: PreferencesRepository,
+              private val manager: ProjectManager,
+          ) : ViewModel() {
+              private val creation = MutableStateFlow(CreationState())
+
+              val state: StateFlow<HomeState> = combine(
+                  repository.observeProjects(), preferences.preferences, creation,
+              ) { projects, prefs, form ->
+                  HomeState(projects.take(RECENT_LIMIT), prefs.defaultDpi, form.error, form.saving, form.createdId)
+              }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
+
+              fun create(name: String, canvas: CanvasSpec) {
+                  if (creation.value.saving) return
+                  creation.value = CreationState(saving = true)
+                  viewModelScope.launch {
+                      creation.value = when (val result = manager.create(name, canvas)) {
+                          is ProjectResult.Success -> CreationState(createdId = result.project.id)
+                          is ProjectResult.Failure -> CreationState(error = result.error)
+                      }
+                  }
+              }
+
+              fun clearCreation() = creation.update { CreationState() }
+
+              companion object {
+                  private const val RECENT_LIMIT = 5
+
+                  fun factory(
+                      repository: ProjectRepository,
+                      preferences: PreferencesRepository,
+                      manager: ProjectManager,
+                  ) = viewModelFactory {
+                      initializer { HomeViewModel(repository, preferences, manager) }
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home'
+          cat > 'project/feature-home/src/main/kotlin/com/carlink/studio/feature/home/NewProjectDialog.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.home
+
+          import androidx.compose.foundation.horizontalScroll
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.text.KeyboardOptions
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.AlertDialog
+          import androidx.compose.material3.AssistChip
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.OutlinedTextField
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.TextButton
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.text.input.KeyboardType
+          import androidx.compose.ui.unit.dp
+          import com.carlink.studio.core.model.CanvasPreset
+          import com.carlink.studio.core.model.CanvasSpec
+          import com.carlink.studio.core.model.ProjectError
+
+          @Composable
+          internal fun NewProjectDialog(
+              defaultDpi: Int,
+              error: ProjectError?,
+              saving: Boolean,
+              onCreate: (String, CanvasSpec) -> Unit,
+              onDismiss: () -> Unit,
+          ) {
+              var name by rememberSaveable { mutableStateOf("") }
+              var width by rememberSaveable { mutableStateOf("2048") }
+              var height by rememberSaveable { mutableStateOf("2048") }
+              var dpi by rememberSaveable { mutableStateOf(defaultDpi.toString()) }
+              // Un texto vacío o no numérico se convierte en 0 y el validador lo rechaza.
+              val canvas = CanvasSpec(width.toIntOrNull() ?: 0, height.toIntOrNull() ?: 0, dpi.toIntOrNull() ?: 0)
+
+              AlertDialog(
+                  onDismissRequest = onDismiss,
+                  title = { Text("Nuevo proyecto") },
+                  text = {
+                      Column(
+                          Modifier.verticalScroll(rememberScrollState()),
+                          verticalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                          OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true)
+                          Row(
+                              Modifier.horizontalScroll(rememberScrollState()),
+                              horizontalArrangement = Arrangement.spacedBy(8.dp),
+                          ) {
+                              CanvasPreset.entries.forEach { preset ->
+                                  AssistChip(
+                                      onClick = {
+                                          width = preset.spec.widthPx.toString()
+                                          height = preset.spec.heightPx.toString()
+                                          dpi = preset.spec.dpi.toString()
+                                      },
+                                      label = { Text(preset.label) },
+                                  )
+                              }
+                          }
+                          NumberField("Ancho (px)", width) { width = it }
+                          NumberField("Alto (px)", height) { height = it }
+                          NumberField("Resolución (ppp)", dpi) { dpi = it }
+                          if (canvas.widthPx > 0 && canvas.heightPx > 0) {
+                              Text(
+                                  "Memoria por capa completa: ${canvas.bytesPerRasterLayer / (1024 * 1024)} MB",
+                                  style = MaterialTheme.typography.bodySmall,
+                              )
+                          }
+                          error?.let { Text(it.message, color = MaterialTheme.colorScheme.error) }
+                      }
+                  },
+                  confirmButton = {
+                      TextButton(onClick = { onCreate(name, canvas) }, enabled = !saving) { Text("Crear") }
+                  },
+                  dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+              )
+          }
+
+          @Composable
+          private fun NumberField(label: String, value: String, onChange: (String) -> Unit) {
+              OutlinedTextField(
+                  value = value,
+                  onValueChange = { text -> onChange(text.filter(Char::isDigit).take(5)) },
+                  label = { Text(label) },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+              )
+          }
+          CARLINK_EOF
+
+      - name: Crear feature-gallery
+        run: |
+          mkdir -p 'project/feature-gallery'
+          cat > 'project/feature-gallery/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio.feature.gallery"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              buildFeatures { compose = true }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation(project(":core-model"))
+              implementation(project(":core-ui"))
+              implementation(libs.androidx.activity.compose)
+              implementation(libs.androidx.lifecycle.viewmodel.compose)
+              implementation(libs.androidx.lifecycle.runtime.compose)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery'
+          cat > 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery/GalleryScreen.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.gallery
+
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.PaddingValues
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.lazy.grid.GridCells
+          import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+          import androidx.compose.foundation.lazy.grid.items
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.MoreVert
+          import androidx.compose.material3.AlertDialog
+          import androidx.compose.material3.Card
+          import androidx.compose.material3.CircularProgressIndicator
+          import androidx.compose.material3.DropdownMenu
+          import androidx.compose.material3.DropdownMenuItem
+          import androidx.compose.material3.Icon
+          import androidx.compose.material3.IconButton
+          import androidx.compose.material3.OutlinedTextField
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.TextButton
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.remember
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.ui.EmptyState
+          import com.carlink.studio.core.ui.ProjectSummary
+
+          @Composable
+          fun GalleryScreen(viewModel: GalleryViewModel, onOpenProject: (String) -> Unit) {
+              val projects by viewModel.projects.collectAsStateWithLifecycle()
+              val error by viewModel.error.collectAsStateWithLifecycle()
+              var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
+              var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
+              val list = projects
+
+              when {
+                  list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                      CircularProgressIndicator()
+                  }
+                  list.isEmpty() -> EmptyState(
+                      "La galería está vacía. Crea un proyecto desde Inicio.",
+                      Modifier.fillMaxSize(),
+                  )
+                  else -> LazyVerticalGrid(
+                      columns = GridCells.Adaptive(260.dp),
+                      modifier = Modifier.fillMaxSize(),
+                      contentPadding = PaddingValues(16.dp),
+                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                      verticalArrangement = Arrangement.spacedBy(12.dp),
+                  ) {
+                      items(list, key = { it.id }) { project ->
+                          GalleryItem(
+                              project = project,
+                              onOpen = { onOpenProject(project.id) },
+                              onRename = { renamingId = project.id },
+                              onDuplicate = { viewModel.duplicate(project.id) },
+                              onDelete = { deletingId = project.id },
+                          )
+                      }
+                  }
+              }
+
+              list?.firstOrNull { it.id == renamingId }?.let { project ->
+                  RenameDialog(
+                      initial = project.name,
+                      onConfirm = {
+                          viewModel.rename(project.id, it)
+                          renamingId = null
+                      },
+                      onDismiss = { renamingId = null },
+                  )
+              }
+
+              list?.firstOrNull { it.id == deletingId }?.let { project ->
+                  AlertDialog(
+                      onDismissRequest = { deletingId = null },
+                      title = { Text("Eliminar proyecto") },
+                      text = { Text("«${project.name}» se eliminará de forma permanente.") },
+                      confirmButton = {
+                          TextButton(onClick = {
+                              viewModel.delete(project.id)
+                              deletingId = null
+                          }) { Text("Eliminar") }
+                      },
+                      dismissButton = { TextButton(onClick = { deletingId = null }) { Text("Cancelar") } },
+                  )
+              }
+
+              error?.let { message ->
+                  AlertDialog(
+                      onDismissRequest = viewModel::dismissError,
+                      text = { Text(message) },
+                      confirmButton = { TextButton(onClick = viewModel::dismissError) { Text("Aceptar") } },
+                  )
+              }
+          }
+
+          @Composable
+          private fun GalleryItem(
+              project: Project,
+              onOpen: () -> Unit,
+              onRename: () -> Unit,
+              onDuplicate: () -> Unit,
+              onDelete: () -> Unit,
+          ) {
+              var menuOpen by remember { mutableStateOf(false) }
+              fun choose(action: () -> Unit) {
+                  menuOpen = false
+                  action()
+              }
+              Card(Modifier.clickable(onClick = onOpen)) {
+                  Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                      ProjectSummary(project, Modifier.weight(1f))
+                      Column {
+                          IconButton(onClick = { menuOpen = true }) {
+                              Icon(Icons.Filled.MoreVert, contentDescription = "Opciones de ${project.name}")
+                          }
+                          DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                              DropdownMenuItem(text = { Text("Renombrar") }, onClick = { choose(onRename) })
+                              DropdownMenuItem(text = { Text("Duplicar") }, onClick = { choose(onDuplicate) })
+                              DropdownMenuItem(text = { Text("Eliminar") }, onClick = { choose(onDelete) })
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun RenameDialog(initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+              var name by rememberSaveable { mutableStateOf(initial) }
+              AlertDialog(
+                  onDismissRequest = onDismiss,
+                  title = { Text("Renombrar proyecto") },
+                  text = { OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true) },
+                  confirmButton = {
+                      TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text("Guardar") }
+                  },
+                  dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+              )
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery'
+          cat > 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery/GalleryViewModel.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.gallery
+
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.viewModelScope
+          import androidx.lifecycle.viewmodel.initializer
+          import androidx.lifecycle.viewmodel.viewModelFactory
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.model.ProjectManager
+          import com.carlink.studio.core.model.ProjectRepository
+          import com.carlink.studio.core.model.ProjectResult
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.SharingStarted
+          import kotlinx.coroutines.flow.StateFlow
+          import kotlinx.coroutines.flow.asStateFlow
+          import kotlinx.coroutines.flow.map
+          import kotlinx.coroutines.flow.stateIn
+          import kotlinx.coroutines.launch
+
+          class GalleryViewModel(
+              repository: ProjectRepository,
+              private val manager: ProjectManager,
+          ) : ViewModel() {
+              /** null mientras se carga la primera consulta. */
+              val projects: StateFlow<List<Project>?> = repository.observeProjects()
+                  .map<List<Project>, List<Project>?> { it }
+                  .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+              private val _error = MutableStateFlow<String?>(null)
+              val error = _error.asStateFlow()
+
+              fun rename(id: String, name: String) = execute { manager.rename(id, name) }
+
+              fun duplicate(id: String) = execute { manager.duplicate(id) }
+
+              fun delete(id: String) {
+                  viewModelScope.launch { manager.delete(id) }
+              }
+
+              fun dismissError() {
+                  _error.value = null
+              }
+
+              private fun execute(action: suspend () -> ProjectResult) {
+                  viewModelScope.launch {
+                      val result = action()
+                      if (result is ProjectResult.Failure) _error.value = result.error.message
+                  }
+              }
+
+              companion object {
+                  fun factory(repository: ProjectRepository, manager: ProjectManager) = viewModelFactory {
+                      initializer { GalleryViewModel(repository, manager) }
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery'
+          cat > 'project/feature-gallery/src/main/kotlin/com/carlink/studio/feature/gallery/ProjectDetail.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.gallery
+
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.automirrored.filled.ArrowBack
+          import androidx.compose.material3.Icon
+          import androidx.compose.material3.IconButton
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import androidx.lifecycle.viewModelScope
+          import androidx.lifecycle.viewmodel.initializer
+          import androidx.lifecycle.viewmodel.viewModelFactory
+          import com.carlink.studio.core.model.Project
+          import com.carlink.studio.core.model.ProjectRepository
+          import com.carlink.studio.core.ui.describe
+          import java.text.DateFormat
+          import java.util.Date
+          import kotlinx.coroutines.flow.SharingStarted
+          import kotlinx.coroutines.flow.map
+          import kotlinx.coroutines.flow.stateIn
+
+          sealed interface DetailState {
+              data object Loading : DetailState
+              data object Missing : DetailState
+              data class Loaded(val project: Project) : DetailState
+          }
+
+          class ProjectDetailViewModel(repository: ProjectRepository, id: String) : ViewModel() {
+              val state = repository.observeProject(id)
+                  .map { if (it == null) DetailState.Missing else DetailState.Loaded(it) }
+                  .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailState.Loading)
+
+              companion object {
+                  fun factory(repository: ProjectRepository, id: String) = viewModelFactory {
+                      initializer { ProjectDetailViewModel(repository, id) }
+                  }
+              }
+          }
+
+          /** Ficha de metadatos. El lienzo se incorpora en la Fase 2. */
+          @Composable
+          fun ProjectDetailScreen(viewModel: ProjectDetailViewModel, onBack: () -> Unit) {
+              val state by viewModel.state.collectAsStateWithLifecycle()
+              Column(
+                  Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                  IconButton(onClick = onBack) {
+                      Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                  }
+                  when (val current = state) {
+                      DetailState.Loading -> Text("Cargando…")
+                      DetailState.Missing -> Text("El proyecto ya no existe.")
+                      is DetailState.Loaded -> {
+                          val project = current.project
+                          val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                          Text(project.name, style = MaterialTheme.typography.headlineMedium)
+                          Text(project.canvas.describe())
+                          Text("Creado: ${format.format(Date(project.createdAtMillis))}")
+                          Text("Modificado: ${format.format(Date(project.updatedAtMillis))}")
+                      }
+                  }
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear feature-settings
+        run: |
+          mkdir -p 'project/feature-settings'
+          cat > 'project/feature-settings/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.library)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio.feature.settings"
+              compileSdk = 35
+              defaultConfig { minSdk = 26 }
+              buildFeatures { compose = true }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation(project(":core-model"))
+              implementation(project(":core-ui"))
+              implementation(libs.androidx.activity.compose)
+              implementation(libs.androidx.lifecycle.viewmodel.compose)
+              implementation(libs.androidx.lifecycle.runtime.compose)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/feature-settings/src/main/kotlin/com/carlink/studio/feature/settings'
+          cat > 'project/feature-settings/src/main/kotlin/com/carlink/studio/feature/settings/Settings.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.feature.settings
+
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.selection.selectable
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.FilterChip
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.RadioButton
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.semantics.Role
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import androidx.lifecycle.viewModelScope
+          import androidx.lifecycle.viewmodel.initializer
+          import androidx.lifecycle.viewmodel.viewModelFactory
+          import com.carlink.studio.core.model.PreferencesRepository
+          import com.carlink.studio.core.model.ThemeMode
+          import com.carlink.studio.core.model.UserPreferences
+          import kotlinx.coroutines.flow.SharingStarted
+          import kotlinx.coroutines.flow.stateIn
+          import kotlinx.coroutines.launch
+
+          class SettingsViewModel(private val repository: PreferencesRepository) : ViewModel() {
+              val state = repository.preferences
+                  .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferences())
+
+              fun setThemeMode(mode: ThemeMode) {
+                  viewModelScope.launch { repository.setThemeMode(mode) }
+              }
+
+              fun setDefaultDpi(dpi: Int) {
+                  viewModelScope.launch { repository.setDefaultDpi(dpi) }
+              }
+
+              companion object {
+                  fun factory(repository: PreferencesRepository) = viewModelFactory {
+                      initializer { SettingsViewModel(repository) }
+                  }
+              }
+          }
+
+          private val ThemeMode.label
+              get() = when (this) {
+                  ThemeMode.SYSTEM -> "Según el sistema"
+                  ThemeMode.LIGHT -> "Claro"
+                  ThemeMode.DARK -> "Oscuro"
+              }
+
+          private val DPI_OPTIONS = listOf(72, 150, 300, 600)
+
+          @Composable
+          fun SettingsScreen(viewModel: SettingsViewModel) {
+              val preferences by viewModel.state.collectAsStateWithLifecycle()
+              Column(
+                  Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                  Text("Ajustes", style = MaterialTheme.typography.headlineMedium)
+                  Text("Tema", style = MaterialTheme.typography.titleMedium)
+                  ThemeMode.entries.forEach { mode ->
+                      Row(
+                          Modifier.fillMaxWidth().selectable(
+                              selected = preferences.themeMode == mode,
+                              role = Role.RadioButton,
+                              onClick = { viewModel.setThemeMode(mode) },
+                          ).padding(vertical = 8.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(12.dp),
+                      ) {
+                          RadioButton(selected = preferences.themeMode == mode, onClick = null)
+                          Text(mode.label)
+                      }
+                  }
+                  Text("Resolución para proyectos nuevos", style = MaterialTheme.typography.titleMedium)
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      DPI_OPTIONS.forEach { dpi ->
+                          FilterChip(
+                              selected = preferences.defaultDpi == dpi,
+                              onClick = { viewModel.setDefaultDpi(dpi) },
+                              label = { Text("$dpi") },
+                          )
+                      }
+                  }
+              }
+          }
+          CARLINK_EOF
+
+      - name: Crear app
+        run: |
+          mkdir -p 'project/app'
+          cat > 'project/app/build.gradle.kts' <<'CARLINK_EOF'
+          plugins {
+              alias(libs.plugins.android.application)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          android {
+              namespace = "com.carlink.studio"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.carlink.studio"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "0.1.0"
+              }
+
+              buildFeatures { compose = true }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation(project(":core-model"))
+              implementation(project(":core-ui"))
+              implementation(project(":core-database"))
+              implementation(project(":core-storage"))
+              implementation(project(":feature-home"))
+              implementation(project(":feature-gallery"))
+              implementation(project(":feature-settings"))
+
+              implementation(libs.androidx.core.ktx)
+              implementation(libs.androidx.activity.compose)
+              implementation(libs.androidx.lifecycle.viewmodel.compose)
+              implementation(libs.androidx.lifecycle.runtime.compose)
+              implementation(libs.androidx.navigation.compose)
+              implementation(libs.compose.window.size)
+
+              testImplementation(libs.junit)
+          }
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main'
+          cat > 'project/app/src/main/AndroidManifest.xml' <<'CARLINK_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <application
+                  android:name=".CarlinkApplication"
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.Carlink">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/kotlin/com/carlink/studio'
+          cat > 'project/app/src/main/kotlin/com/carlink/studio/CarlinkApplication.kt' <<'CARLINK_EOF'
+          package com.carlink.studio
+
+          import android.app.Application
+          import com.carlink.studio.core.database.createProjectRepository
+          import com.carlink.studio.core.model.ProjectManager
+          import com.carlink.studio.core.storage.createPreferencesRepository
+          import java.util.UUID
+
+          /** Contenedor manual de dependencias, con una instancia por proceso. */
+          class AppContainer(application: Application) {
+              val projects by lazy { createProjectRepository(application) }
+              val preferences by lazy { createPreferencesRepository(application) }
+              val projectManager by lazy {
+                  ProjectManager(projects, { UUID.randomUUID().toString() }, System::currentTimeMillis)
+              }
+          }
+
+          class CarlinkApplication : Application() {
+              val container by lazy { AppContainer(this) }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/kotlin/com/carlink/studio'
+          cat > 'project/app/src/main/kotlin/com/carlink/studio/MainActivity.kt' <<'CARLINK_EOF'
+          package com.carlink.studio
+
+          import android.graphics.Color
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.SystemBarStyle
+          import androidx.activity.compose.setContent
+          import androidx.activity.enableEdgeToEdge
+          import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+          import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+          import androidx.compose.runtime.DisposableEffect
+          import androidx.compose.runtime.getValue
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import com.carlink.studio.core.ui.CarlinkTheme
+          import com.carlink.studio.core.ui.isDarkTheme
+          import com.carlink.studio.navigation.CarlinkApp
+
+          class MainActivity : ComponentActivity() {
+              @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val container = (application as CarlinkApplication).container
+                  setContent {
+                      val preferences by container.preferences.preferences
+                          .collectAsStateWithLifecycle(initialValue = null)
+                      // Espera a leer las preferencias para no mostrar un tema equivocado.
+                      val current = preferences ?: return@setContent
+                      val dark = isDarkTheme(current.themeMode)
+                      DisposableEffect(dark) {
+                          val style = if (dark) {
+                              SystemBarStyle.dark(Color.TRANSPARENT)
+                          } else {
+                              SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                          }
+                          enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                          onDispose {}
+                      }
+                      CarlinkTheme(dark) {
+                          CarlinkApp(container, calculateWindowSizeClass(this).widthSizeClass)
+                      }
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/kotlin/com/carlink/studio/navigation'
+          cat > 'project/app/src/main/kotlin/com/carlink/studio/navigation/AdaptiveLayout.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.navigation
+
+          import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+
+          /** Barra inferior en anchos compactos (teléfono); barra lateral en el resto. */
+          internal fun usesNavigationRail(widthClass: WindowWidthSizeClass): Boolean =
+              widthClass != WindowWidthSizeClass.Compact
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/kotlin/com/carlink/studio/navigation'
+          cat > 'project/app/src/main/kotlin/com/carlink/studio/navigation/CarlinkApp.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.navigation
+
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.consumeWindowInsets
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.automirrored.filled.List
+          import androidx.compose.material.icons.filled.Home
+          import androidx.compose.material.icons.filled.Settings
+          import androidx.compose.material3.Icon
+          import androidx.compose.material3.NavigationBar
+          import androidx.compose.material3.NavigationBarItem
+          import androidx.compose.material3.NavigationRail
+          import androidx.compose.material3.NavigationRailItem
+          import androidx.compose.material3.Scaffold
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.vector.ImageVector
+          import androidx.lifecycle.viewmodel.compose.viewModel
+          import androidx.navigation.NavHostController
+          import androidx.navigation.compose.NavHost
+          import androidx.navigation.compose.composable
+          import androidx.navigation.compose.currentBackStackEntryAsState
+          import androidx.navigation.compose.rememberNavController
+          import com.carlink.studio.AppContainer
+          import com.carlink.studio.feature.gallery.GalleryScreen
+          import com.carlink.studio.feature.gallery.GalleryViewModel
+          import com.carlink.studio.feature.gallery.ProjectDetailScreen
+          import com.carlink.studio.feature.gallery.ProjectDetailViewModel
+          import com.carlink.studio.feature.home.HomeScreen
+          import com.carlink.studio.feature.home.HomeViewModel
+          import com.carlink.studio.feature.settings.SettingsScreen
+          import com.carlink.studio.feature.settings.SettingsViewModel
+
+          private enum class Destination(val route: String, val label: String, val icon: ImageVector) {
+              HOME("home", "Inicio", Icons.Filled.Home),
+              GALLERY("gallery", "Galería", Icons.AutoMirrored.Filled.List),
+              SETTINGS("settings", "Ajustes", Icons.Filled.Settings),
+          }
+
+          private const val PROJECT_ROUTE = "project/{id}"
+
+          private fun NavHostController.openTopLevel(destination: Destination) {
+              navigate(destination.route) {
+                  popUpTo(graph.startDestinationId) { saveState = true }
+                  launchSingleTop = true
+                  restoreState = true
+              }
+          }
+
+          @Composable
+          fun CarlinkApp(container: AppContainer, widthClass: WindowWidthSizeClass) {
+              val navController = rememberNavController()
+              val entry by navController.currentBackStackEntryAsState()
+              val route = entry?.destination?.route
+              val useRail = usesNavigationRail(widthClass)
+
+              Scaffold(
+                  bottomBar = {
+                      if (!useRail) {
+                          NavigationBar {
+                              Destination.entries.forEach { item ->
+                                  NavigationBarItem(
+                                      selected = route == item.route,
+                                      onClick = { navController.openTopLevel(item) },
+                                      icon = { Icon(item.icon, contentDescription = null) },
+                                      label = { Text(item.label) },
+                                  )
+                              }
+                          }
+                      }
+                  },
+              ) { padding ->
+                  Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                      if (useRail) {
+                          NavigationRail {
+                              Destination.entries.forEach { item ->
+                                  NavigationRailItem(
+                                      selected = route == item.route,
+                                      onClick = { navController.openTopLevel(item) },
+                                      icon = { Icon(item.icon, contentDescription = null) },
+                                      label = { Text(item.label) },
+                                  )
+                              }
+                          }
+                      }
+                      Box(Modifier.weight(1f)) {
+                          CarlinkNavHost(container, navController)
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun CarlinkNavHost(container: AppContainer, navController: NavHostController) {
+              val openProject: (String) -> Unit = { id -> navController.navigate("project/$id") }
+              NavHost(navController, startDestination = Destination.HOME.route) {
+                  composable(Destination.HOME.route) {
+                      HomeScreen(
+                          viewModel(factory = HomeViewModel.factory(container.projects, container.preferences, container.projectManager)),
+                          openProject,
+                      )
+                  }
+                  composable(Destination.GALLERY.route) {
+                      GalleryScreen(
+                          viewModel(factory = GalleryViewModel.factory(container.projects, container.projectManager)),
+                          openProject,
+                      )
+                  }
+                  composable(Destination.SETTINGS.route) {
+                      SettingsScreen(viewModel(factory = SettingsViewModel.factory(container.preferences)))
+                  }
+                  composable(PROJECT_ROUTE) { backStack ->
+                      val id = requireNotNull(backStack.arguments?.getString("id"))
+                      ProjectDetailScreen(
+                          viewModel(factory = ProjectDetailViewModel.factory(container.projects, id)),
+                          onBack = { navController.popBackStack() },
+                      )
+                  }
+              }
+          }
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/res/drawable'
+          cat > 'project/app/src/main/res/drawable/ic_launcher_foreground.xml' <<'CARLINK_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path
+                  android:pathData="M32,72 C40,40 54,34 56,52 C58,70 68,68 78,36"
+                  android:strokeColor="#FFB454" android:strokeWidth="8"
+                  android:strokeLineCap="round" android:fillColor="#00000000" />
+          </vector>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/res/mipmap-anydpi-v26'
+          cat > 'project/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' <<'CARLINK_EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+              <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/res/values'
+          cat > 'project/app/src/main/res/values/colors.xml' <<'CARLINK_EOF'
+          <resources>
+              <color name="window_background">#121316</color>
+              <color name="ic_launcher_background">#17181C</color>
+          </resources>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/res/values'
+          cat > 'project/app/src/main/res/values/strings.xml' <<'CARLINK_EOF'
+          <resources>
+              <string name="app_name">Carl-ink Studio</string>
+          </resources>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/main/res/values'
+          cat > 'project/app/src/main/res/values/themes.xml' <<'CARLINK_EOF'
+          <resources>
+              <style name="Theme.Carlink" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@color/window_background</item>
+              </style>
+          </resources>
+          CARLINK_EOF
+          mkdir -p 'project/app/src/test/kotlin/com/carlink/studio/navigation'
+          cat > 'project/app/src/test/kotlin/com/carlink/studio/navigation/AdaptiveLayoutTest.kt' <<'CARLINK_EOF'
+          package com.carlink.studio.navigation
+
+          import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+          import org.junit.Assert.assertFalse
+          import org.junit.Assert.assertTrue
+          import org.junit.Test
+
+          class AdaptiveLayoutTest {
+              @Test fun phonesUseBottomBarAndWiderScreensUseRail() {
+                  assertFalse(usesNavigationRail(WindowWidthSizeClass.Compact))
+                  assertTrue(usesNavigationRail(WindowWidthSizeClass.Medium))
+                  assertTrue(usesNavigationRail(WindowWidthSizeClass.Expanded))
+              }
+          }
+          CARLINK_EOF
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Compilar APK de prueba
+        working-directory: project
+        run: gradle :app:assembleDebug --stacktrace 2>&1 | tee ../build.log
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: carlink-studio-apk
+          path: project/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Pruebas
+        working-directory: project
+        run: gradle test --continue --stacktrace 2>&1 | tee ../test.log
+
+      - name: Lint
+        working-directory: project
+        run: gradle :app:lintDebug --stacktrace 2>&1 | tee ../lint.log
+
+      - name: Resumen de errores
+        if: failure()
+        run: |
+          {
+            echo '## Errores de la compilación'
+            echo '```'
+            cat build.log test.log lint.log 2>/dev/null \
+              | grep -E -A4 '^e: |error:|FAILED|What went wrong' | head -n 150 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar código fuente y registros
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: carlink-studio-codigo-y-registros
+          include-hidden-files: true
+          path: |
+            project
+            *.log
+            !project/**/build/**
+            !project/.gradle/**
