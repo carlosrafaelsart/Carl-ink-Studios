@@ -1,7 +1,7 @@
 # Carl-ink Studio - Fase 2 (motor de dibujo)
 # Guarda este archivo como .github/workflows/build-apk.yml
 # El proyecto va comprimido al final (PROYECTO). Si el archivo se corta, la ejecución falla.
-name: Build APK
+name: Build APk
 
 on:
   push:
