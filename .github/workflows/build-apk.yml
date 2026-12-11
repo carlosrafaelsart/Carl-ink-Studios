@@ -2305,12 +2305,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Instalar plataformas Android
+      - name: Preparar Android SDK (preinstalado en el runner)
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "sdk.dir=$SDK" > "$INK_DIR/local.properties"
+          SM="$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager | tail -n1)"
+          set +o pipefail
+          yes | "$SM" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SM" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0" || true
+          ls "$SDK/platforms" "$SDK/build-tools"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
